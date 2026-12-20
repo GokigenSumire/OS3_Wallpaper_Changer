@@ -2,7 +2,12 @@ package dev.abdus.apps.shimmer.ui.settings.components
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import dev.abdus.apps.shimmer.media.MediaPreferences
+import dev.abdus.apps.shimmer.media.MediaKind
+import dev.abdus.apps.shimmer.p10.WallpaperTarget
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -28,13 +33,24 @@ fun ScheduleCard(
     onPauseToggle: (Boolean) -> Unit = {},
     clockLabel: String = "",
     rulesLabel: String = "",
+    wallpaperTarget: WallpaperTarget = WallpaperTarget.HOME,
+    lockCycleEnabled: Boolean = lockEnabled || screenOffEnabled || unlockEnabled,
+    onLockCycleToggle: (Boolean) -> Unit = {},
 ) {
+    val context = LocalContext.current
+    var revision by remember { mutableIntStateOf(0) }
+    DisposableEffect(context) {
+        val stop = MediaPreferences.observeSound(context) { revision++ }
+        onDispose(stop)
+    }
+    val advanceMotion = remember(revision, wallpaperTarget) { MediaPreferences.advanceOnEnd(context, MediaKind.MOTION_PHOTO, wallpaperTarget) }
+    val advanceVideo = remember(revision, wallpaperTarget) { MediaPreferences.advanceOnEnd(context, MediaKind.VIDEO, wallpaperTarget) }
     BlurredCard(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
         Column(Modifier.fillMaxWidth().padding(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("自动切换", style = MaterialTheme.typography.titleMedium)
-                    Text(if (paused) "已暂停 · 保留以下设置" else "按以下条件运行",
+                    Text("自动切换开关", style = MaterialTheme.typography.titleMedium)
+                    if (paused) Text("已暂停",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = !paused, onCheckedChange = { onPauseToggle(!it) },
@@ -46,11 +62,16 @@ fun ScheduleCard(
                 enabled = !paused)
             SettingsActionRow("设置间隔与计时方式", "$intervalLabel · $clockLabel", onMoreScheduleClick)
             HorizontalDivider()
-            Text("锁屏周期", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            SettingsToggleRow("锁屏后切换", lockEnabled, onLockToggle, enabled = !paused)
-            SettingsToggleRow("熄屏后切换", screenOffEnabled, onScreenOffToggle, enabled = !paused)
-            SettingsToggleRow("解锁后切换", unlockEnabled, onUnlockToggle, enabled = !paused)
-            Text("多个条件开启时，先发生的条件生效；同一锁屏周期只切换一次，不可见时延后显示。",
+            SettingsToggleRow("锁屏切换", lockCycleEnabled, onLockCycleToggle, enabled = !paused)
+            HorizontalDivider()
+            Text("播放完成后切换下一项", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(Triple("动态照片", MediaKind.MOTION_PHOTO, advanceMotion), Triple("视频", MediaKind.VIDEO, advanceVideo))
+                    .forEach { (label, kind, selected) ->
+                        SettingsToggleRow(label, selected, { value -> MediaPreferences.setAdvanceOnEnd(context, kind, wallpaperTarget, value) }, enabled = !paused)
+                    }
+            }
+            Text("按设定次数播完再切换；无限循环不自动切换，手势优先。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             onDateRulesClick?.let { open ->
                 HorizontalDivider()

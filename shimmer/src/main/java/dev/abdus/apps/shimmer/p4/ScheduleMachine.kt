@@ -45,6 +45,7 @@ class ScheduleMachine(settings: ScheduleSettings, state: ScheduleState) {
     private var lastWall: Long? = null
     private var lastElapsed: Long? = null
     private var retries = 0
+    private var commitRevision = 0L
     private val inFlight = LinkedHashMap<Long, Flight>()
     private val events = mutableListOf<ScheduleEvent>()
 
@@ -54,6 +55,8 @@ class ScheduleMachine(settings: ScheduleSettings, state: ScheduleState) {
         val cycle: Long?,
         /** Held by the editor; its commit comes after the edit, so it is not a T2 sample. */
         val held: Boolean = false,
+        val previousWindowSwitched: Boolean = false,
+        val commitRevisionAtDispatch: Long = 0L,
     )
 
     private data class Due(val reason: ScheduleReason, val lateMs: Long?, val hidden: Boolean)
@@ -118,13 +121,13 @@ class ScheduleMachine(settings: ScheduleSettings, state: ScheduleState) {
         // The cycle belongs to this unlock while open, or just after a visible-unlocked close.
         val ownCycle = state.awayOpen || closedRecently(now)
         val skip = when {
-            !settings.onUnlock -> null
+            !settings.lockCycleActive || !settings.onUnlock -> null
             ownCycle && state.windowSwitched -> "本周期已切换"
             recentActivity(now) -> "距上次派发或提交不足 3 秒"
             else -> null
         }
         if (skip != null) log(now, EventKind.SKIP_UNLOCK, listOf(ScheduleReason.UNLOCK), cycle = state.cycleId, detail = skip)
-        val extra = if (settings.onUnlock && skip == null) setOf(ScheduleReason.UNLOCK) else emptySet()
+        val extra = if (settings.lockCycleActive && settings.onUnlock && skip == null) setOf(ScheduleReason.UNLOCK) else emptySet()
         val effects = step(now, extra)
         closeWindow(now, "解锁")
         return effects
@@ -169,6 +172,7 @@ class ScheduleMachine(settings: ScheduleSettings, state: ScheduleState) {
     }
 
     private fun markSwitched(now: ScheduleNow) {
+        commitRevision++
         state = state.copy(lastCommitElapsed = now.elapsed, windowSwitched = state.windowSwitched || state.awayOpen)
         resetInterval(now)
     }
@@ -181,9 +185,14 @@ class ScheduleMachine(settings: ScheduleSettings, state: ScheduleState) {
         require(outcome != SwitchOutcome.COMMITTED) { "use onCommitted" }
         val flight = inFlight[seq] ?: return ScheduleEffects.NONE
         val text = listOf(outcome.name, detail).filter { it.isNotEmpty() }.joinToString("，")
-        if (outcome == SwitchOutcome.HELD_EDIT) {
+        if (outcome == SwitchOutcome.HELD_EDIT || outcome == SwitchOutcome.HELD_MEDIA) {
             inFlight[seq] = flight.copy(held = true)
-            log(now, EventKind.OUTCOME, flight.reasons.sorted(), seq = seq, cycle = flight.cycle, detail = "$text，编辑结束后执行")
+            if (outcome == SwitchOutcome.HELD_MEDIA) {
+                if (flight.cycle == state.cycleId && commitRevision == flight.commitRevisionAtDispatch)
+                    state = state.copy(windowSwitched = flight.previousWindowSwitched)
+                if (state.seq == seq) state = state.copy(lastDispatchElapsed = null)
+            }
+            log(now, EventKind.OUTCOME, flight.reasons.sorted(), seq = seq, cycle = flight.cycle, detail = if (outcome == SwitchOutcome.HELD_MEDIA) "$text，媒体播完后合并执行" else "$text，编辑结束后执行")
             return ScheduleEffects.NONE
         }
         inFlight.remove(seq)
@@ -367,6 +376,7 @@ class ScheduleMachine(settings: ScheduleSettings, state: ScheduleState) {
         else -> null
     }
     private fun dispatch(now: ScheduleNow, reasons: Set<ScheduleReason>, dues: List<Due>, cycle: Long?): ScheduleDispatch {
+        val previousWindowSwitched = state.windowSwitched
         val seq = state.seq + 1
         val merged = state.pending.any { it !in LOCK_CYCLE_REASONS } || dues.any { it.hidden }
         val mergeMs = visibleSince?.let { now.elapsed - it }?.takeIf { merged }
@@ -381,7 +391,7 @@ class ScheduleMachine(settings: ScheduleSettings, state: ScheduleState) {
             windowSwitched = state.windowSwitched || (state.awayOpen && !result.conditional),
         )
         if (!result.conditional) resetInterval(now)
-        inFlight[seq] = Flight(now.elapsed, reasons, counted)
+        inFlight[seq] = Flight(now.elapsed, reasons, counted, previousWindowSwitched = previousWindowSwitched, commitRevisionAtDispatch = commitRevision)
         while (inFlight.size > MAX_IN_FLIGHT) inFlight.remove(inFlight.keys.first())
         log(
             now, EventKind.DISPATCH, reasons.sorted(), seq = seq, cycle = counted, late = late, mergeMs = mergeMs,
@@ -392,7 +402,7 @@ class ScheduleMachine(settings: ScheduleSettings, state: ScheduleState) {
 
     /** LOCK/SCREEN_OFF armed by the open cycle until something switches in it. */
     private fun armedLockReasons(): Set<ScheduleReason> {
-        if (!state.awayOpen || state.windowSwitched) return emptySet()
+        if (!settings.lockCycleActive || !state.awayOpen || state.windowSwitched) return emptySet()
         return buildSet {
             if (settings.onScreenOff) add(ScheduleReason.SCREEN_OFF)
             if (settings.onLock && state.lockConfirmed) add(ScheduleReason.LOCK)
@@ -411,9 +421,9 @@ class ScheduleMachine(settings: ScheduleSettings, state: ScheduleState) {
         ScheduleReason.INTERVAL -> intervalRunning()
         ScheduleReason.DAILY -> settings.dailyTimes.any { it.enabled }
         ScheduleReason.RULE -> true
-        ScheduleReason.LOCK -> settings.onLock
-        ScheduleReason.SCREEN_OFF -> settings.onScreenOff
-        ScheduleReason.UNLOCK -> settings.onUnlock
+        ScheduleReason.LOCK -> settings.lockCycleActive && settings.onLock
+        ScheduleReason.SCREEN_OFF -> settings.lockCycleActive && settings.onScreenOff
+        ScheduleReason.UNLOCK -> settings.lockCycleActive && settings.onUnlock
     }
 
     // ---- Lock cycle --------------------------------------------------------------------------

@@ -29,6 +29,7 @@ class ImageRenderer(
     val mediaState: dev.abdus.apps.shimmer.media.MediaFrameState? get() =
         if (clip == null) null else if (videoFailed) dev.abdus.apps.shimmer.media.MediaFrameState.FALLBACK_ERROR
         else video?.displayState
+    val mediaCompletionProof: (() -> Boolean)? get() = video?.completionProof
     val videoTextureCount: Int get() = if (video == null) 0 else 6
 
     val aspectRatio: Float get() = textures.aspectRatio
@@ -60,7 +61,7 @@ class ImageRenderer(
             if (clip != null) {
                 video = runCatching {
                     dev.abdus.apps.shimmer.media.VideoFrameTexture(checkNotNull(clip), imageSet.width, imageSet.height,
-                        checkNotNull(mediaOwner), requestRender)
+                        checkNotNull(mediaOwner), requestRender, imageSet)
                 }.getOrElse { videoFailed = true; null }
             }
         }
@@ -96,10 +97,13 @@ class ImageRenderer(
         clipToQuad: FloatArray?,
         dimAmount: Float,
         alpha: Float,
+        clipToQuad2: FloatArray? = null,
+        clipToQuad3: FloatArray? = null,
+        clipToQuad4: FloatArray? = null,
     ) {
         if (backgroundTexture == 0 || alpha <= 0f) return
         val background = video?.takeIf { it.showVideo }?.fillTexture ?: backgroundTexture
-        fill.draw(background, mvpMatrix, clipToQuad, dimAmount, alpha)
+        fill.draw(background, mvpMatrix, clipToQuad, dimAmount, alpha, clipToQuad2, clipToQuad3, clipToQuad4)
     }
 
     fun draw(

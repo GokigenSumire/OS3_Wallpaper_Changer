@@ -109,6 +109,61 @@ class GalleryViewModelTest {
     private fun rows(viewModel: GalleryViewModel): List<DirectoryRow> =
         viewModel.uiState.value.sources.single { it.id == "dir" }.directoryRows.rows
 
+    @Test
+    fun warmRefreshKeepsTheObserverAndExpandedDirectorySnapshot() {
+        seedDirectorySource()
+        val viewModel = loadedViewModel()
+        viewModel.toggleDirectoryExpanded("dir", "")
+        val before = viewModel.uiState.value.sources
+        repeat(8) { viewModel.refresh() }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("", "1"), rows(viewModel).map { it.path })
+        assertEquals(before.map { it.id }, viewModel.uiState.value.sources.map { it.id })
+        val field = GalleryViewModel::class.java.getDeclaredField("loadJob").apply { isAccessible = true }
+        val observer = field.get(viewModel)
+        viewModel.refresh()
+        assertSame(observer, field.get(viewModel))
+    }
+
+    @Test
+    fun cardReorderPersistsWithoutChangingDatabaseSourceOrder() {
+        seedDirectorySource()
+        runBlocking { database.p1SourceDao().registerSource(P1SourceEntity("other", "file:///other", "SINGLE_DOCUMENT", enabled = false)) }
+        val viewModel = loadedViewModel()
+        awaitCondition { viewModel.uiState.value.sources.size == 2 }
+        val databaseOrder = runBlocking { database.p1SourceDao().getSources().map { it.id } }
+        viewModel.reorderCards(listOf("other", "dir"))
+        awaitCondition { !viewModel.uiState.value.isSavingCardOrder }
+        assertEquals(listOf("other", "dir"), viewModel.uiState.value.sources.map { it.id })
+        assertEquals(databaseOrder, runBlocking { database.p1SourceDao().getSources().map { it.id } })
+        assertEquals(listOf("other", "dir"), GalleryCardOrderStore(application, dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME).load())
+        viewModel.reorderCards(listOf("other", "other"))
+        assertEquals(listOf("other", "dir"), viewModel.uiState.value.sources.map { it.id })
+    }
+
+    @Test
+    fun failedCardOrderWriteRollsBackTheOptimisticDisplay() {
+        seedDirectorySource()
+        runBlocking { database.p1SourceDao().registerSource(P1SourceEntity("other", "file:///other", "SINGLE_DOCUMENT", enabled = false)) }
+        val p = application.getSharedPreferences("gallery-failed-save", android.content.Context.MODE_PRIVATE)
+        val failing = object : android.content.SharedPreferences by p {
+            override fun edit(): android.content.SharedPreferences.Editor = object : android.content.SharedPreferences.Editor by p.edit() {
+                override fun putString(key: String?, value: String?): android.content.SharedPreferences.Editor = this
+                override fun commit() = false
+            }
+        }
+        val viewModel = GalleryViewModel(application, dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME, GalleryCardOrderStore(failing))
+        store.put("failure", viewModel)
+        viewModel.refresh()
+        awaitCondition { viewModel.uiState.value.sources.size == 2 }
+        val original = viewModel.uiState.value.sources.map { it.id }
+        viewModel.reorderCards(original.reversed())
+        awaitCondition { !viewModel.uiState.value.isSavingCardOrder && viewModel.uiState.value.message != null }
+        assertEquals(original, viewModel.uiState.value.sources.map { it.id })
+        assertTrue(viewModel.uiState.value.message!!.contains("已恢复"))
+        assertEquals(3, viewModel.uiState.value.sources.single { it.id == "dir" }.imageCount)
+    }
+
     private fun exclusions(): Set<String> =
         runBlocking { database.p1SourceDao().getExclusions("dir").map { it.directoryPath }.toSet() }
 

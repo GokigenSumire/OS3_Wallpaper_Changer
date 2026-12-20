@@ -129,7 +129,8 @@ class TargetDomainPreferencesTest {
         instance.setP3DefaultFitMode(FitMode.CONTAIN)
         instance.setImageEnabled("lock", false)
         idle()
-        assertEquals(setOf(WallpaperPreferences.KEY_P3_DEFAULT_FIT_MODE, WallpaperPreferences.KEY_DISABLED_IMAGES), events.toSet())
+        assertEquals(setOf(WallpaperPreferences.KEY_P3_DEFAULT_FIT_MODE, WallpaperPreferences.KEY_P3_MOVING_FIT_MODE, WallpaperPreferences.KEY_DISABLED_IMAGES), events.toSet())
+        assertEquals(3, events.size)
         instance.unregisterListener(listener)
     }
 

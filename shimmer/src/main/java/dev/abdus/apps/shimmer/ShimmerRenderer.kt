@@ -21,6 +21,16 @@ import java.util.concurrent.atomic.AtomicReference
 
 class ShimmerRenderer(private val callbacks: Callbacks, mediaContext: android.content.Context? = null, audioEligible: Boolean = false,
     wallpaperTarget: dev.abdus.apps.shimmer.p10.WallpaperTarget = dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME) : GLWallpaperService.Renderer {
+    @Volatile private var fillSampling = mediaContext?.let { WallpaperPreferences.create(it, wallpaperTarget).getP3FillSampling() } ?: 0
+    fun setFillSampling(value: Int) { fillSampling = value.coerceIn(0, 2); callbacks.requestRender() }
+    private data class AutoCopySettings(val enabled: Boolean, val images: Boolean, val moving: Boolean, val extra: Int = 0)
+    @Volatile private var autoCopy = mediaContext?.let {
+        val prefs = WallpaperPreferences.create(it, wallpaperTarget)
+        AutoCopySettings(prefs.autoCopyEnabled(), prefs.getP3Defaults().smartFit, prefs.getP3Defaults(true).smartFit, prefs.autoCopyCount())
+    } ?: AutoCopySettings(false, false, false)
+    fun setAutoCopy(enabled: Boolean, images: Boolean, moving: Boolean, extra: Int = 0) {
+        autoCopy = AutoCopySettings(enabled, images, moving, extra.coerceIn(0, 3)); callbacks.requestRender()
+    }
     private val mediaOwner = mediaContext?.let { dev.abdus.apps.shimmer.media.MediaPlaybackOwner(it, callbacks::requestRender, audioEligible, wallpaperTarget) }
     private fun newImageRenderer() = ImageRenderer(mediaOwner, callbacks::requestRender)
     fun setMediaPlaybackAllowed(allowed: Boolean) { mediaOwner?.setAllowed(allowed) }
@@ -34,6 +44,7 @@ class ShimmerRenderer(private val callbacks: Callbacks, mediaContext: android.co
         /** Called only after EGL swapped a frame containing this image; not a decode receipt. */
         fun onImagePresented(imageId: String, presentationToken: Any) {}
         fun onMediaFrameState(imageId: String, presentationToken: Any, state: dev.abdus.apps.shimmer.media.MediaFrameState?) {}
+        fun onMediaPlaybackCompleted(imageId: String, presentationToken: Any, isCurrent: () -> Boolean, loop: Boolean) {}
         fun onPresentationInvalidated() {}
     }
 
@@ -54,39 +65,52 @@ class ShimmerRenderer(private val callbacks: Callbacks, mediaContext: android.co
         var sourceWidth: Int = 0,
         var sourceHeight: Int = 0,
     ) {
-        private data class MatrixKey(val transform: ImageTransform, val w: Int, val h: Int, val vw: Int, val vh: Int)
+        private data class MatrixKey(val transform: ImageTransform, val w: Int, val h: Int, val vw: Int, val vh: Int, val auto: Boolean, val extra: Int)
 
         private var cacheKey: MatrixKey? = null
         private var foregroundMvp: FloatArray? = null
         private var fillMvp: FloatArray? = null
         private var clip: FloatArray? = null
+        private var clip2: FloatArray? = null
+        private var clip3: FloatArray? = null
+        private var clip4: FloatArray? = null
+        private var copies: List<FloatArray> = emptyList()
+        val moving: Boolean get() = (presentationToken as? ImageSet)?.mediaClip != null
 
         fun foregroundMatrix(viewWidth: Int, viewHeight: Int): FloatArray? {
-            update(viewWidth, viewHeight)
+            update(viewWidth, viewHeight, false)
             return foregroundMvp
         }
-
-        fun drawFill(fill: FillProgram, viewWidth: Int, viewHeight: Int, dimAmount: Float, alpha: Float) {
-            update(viewWidth, viewHeight)
-            val mvp = fillMvp ?: return
-            image.drawBackground(fill, mvp, clip, dimAmount, alpha)
+        fun foregroundMatrices(viewWidth: Int, viewHeight: Int, auto: Boolean, extra: Int = 0): List<FloatArray> {
+            update(viewWidth, viewHeight, auto, extra)
+            return copies
         }
 
-        private fun update(viewWidth: Int, viewHeight: Int) {
+        fun drawFill(fill: FillProgram, viewWidth: Int, viewHeight: Int, dimAmount: Float, alpha: Float, auto: Boolean = false, extra: Int = 0) {
+            update(viewWidth, viewHeight, auto, extra)
+            val mvp = fillMvp ?: return
+            image.drawBackground(fill, mvp, clip, dimAmount, alpha, clip2, clip3, clip4)
+        }
+
+        private fun update(viewWidth: Int, viewHeight: Int, auto: Boolean, extra: Int = 0) {
             val t = transform
             if (t == null) {
-                cacheKey = null; foregroundMvp = null; fillMvp = null; clip = null
+                cacheKey = null; foregroundMvp = null; fillMvp = null; clip = null; clip2 = null; clip3 = null; clip4 = null; copies = emptyList()
                 return
             }
-            val key = MatrixKey(t, sourceWidth, sourceHeight, viewWidth, viewHeight)
+            val key = MatrixKey(t, sourceWidth, sourceHeight, viewWidth, viewHeight, auto, extra)
             if (key == cacheKey) return
             cacheKey = key
-            val foreground = TransformMath.foregroundMvp(t, sourceWidth, sourceHeight, viewWidth, viewHeight)
+            copies = dev.abdus.apps.shimmer.p3.AutoCopyLayout.matrices(t, sourceWidth, sourceHeight, viewWidth, viewHeight, auto, extra)
+            val foreground = copies.first()
             foregroundMvp = foreground
             // No fill when the image already covers every screen pixel.
-            val showFill = t.blurFill && !TransformMath.coversViewport(t, sourceWidth, sourceHeight, viewWidth, viewHeight)
-            fillMvp = if (showFill) TransformMath.backgroundMvp(t, sourceWidth, sourceHeight, viewWidth, viewHeight) else null
+            val showFill = t.blurFill && !dev.abdus.apps.shimmer.p3.AutoCopyLayout.coversViewport(copies)
+            fillMvp = if (showFill) floatArrayOf(1f,0f,0f,0f, 0f,1f,0f,0f, 0f,0f,1f,0f, 0f,0f,0f,1f) else null
             clip = if (showFill) TransformMath.clipToQuad(foreground) else null
+            clip2 = if (showFill && copies.size >= 2) TransformMath.clipToQuad(copies[1]) else null
+            clip3 = if (showFill && copies.size >= 3) TransformMath.clipToQuad(copies[2]) else null
+            clip4 = if (showFill && copies.size >= 4) TransformMath.clipToQuad(copies[3]) else null
         }
 
         companion object {
@@ -107,6 +131,7 @@ class ShimmerRenderer(private val callbacks: Callbacks, mediaContext: android.co
         var peakLayers = 0
         var peakTargets = 0
         var fallbackRecorded = false
+        var waitingForMedia = false
     }
 
     private var currentLayer = Layer(image = newImageRenderer())
@@ -242,7 +267,16 @@ class ShimmerRenderer(private val callbacks: Callbacks, mediaContext: android.co
         pendingSave = null
 
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+        activeFill.samplingMode = fillSampling
 
+        val mediaBlur = animationController.currentRenderState.blurPercent.coerceIn(0f, 1f)
+        currentLayer.image.prepareMediaFrame(mediaBlur)
+        previousLayer.image.prepareMediaFrame(mediaBlur)
+        activeTransition?.takeIf { it.waitingForMedia }?.let {
+            // The outgoing GPU frame stays visible until a new frame or explicit fallback is ready.
+            animationController.imageTransitionAnimator.start(0f, 1f)
+            if (currentLayer.image.presentationReady) it.waitingForMedia = false
+        }
         val isAnimating = animationController.tick()
         val viewportAnimating = viewportManager.tick()
         val touchAnimating = touchAnimator.tick()
@@ -254,8 +288,6 @@ class ShimmerRenderer(private val callbacks: Callbacks, mediaContext: android.co
         val (mvp, prevMvp) = viewportManager.getMvpMatrices()
 
         val blurPercent = state.blurPercent.coerceIn(0f, 1f)
-        currentLayer.image.prepareMediaFrame(blurPercent)
-        previousLayer.image.prepareMediaFrame(blurPercent)
         val effectiveDuotone = state.duotone.copy(
             opacity = if (state.duotoneAlwaysOn) state.duotone.opacity
                      else (state.duotone.opacity * blurPercent)
@@ -277,14 +309,15 @@ class ShimmerRenderer(private val callbacks: Callbacks, mediaContext: android.co
         // One composite = a layer's fill plus its image, each with its own placement. The fill is
         // clipped out under its image, so a layer's fill never shows through its own image.
         fun drawComposite(layer: Layer, legacyMvp: FloatArray?, alpha: Float) {
-            val layerMvp = if (layer.transform != null) layer.foregroundMatrix(viewWidth, viewHeight) else legacyMvp
-            if (layerMvp == null || layer.image.isEmpty) return
-            layer.drawFill(activeFill, viewWidth, viewHeight, dimAmount, alpha)
-            layer.image.draw(
+            val auto = autoCopy.enabled && (autoCopy.extra > 0 || if (layer.moving) autoCopy.moving else autoCopy.images)
+            val matrices = if (layer.transform != null) layer.foregroundMatrices(viewWidth, viewHeight, auto, autoCopy.extra) else listOfNotNull(legacyMvp)
+            if (matrices.isEmpty() || layer.image.isEmpty) return
+            layer.drawFill(activeFill, viewWidth, viewHeight, dimAmount, alpha, auto, autoCopy.extra)
+            matrices.forEach { layerMvp -> layer.image.draw(
                 activeProgram.handles, layerMvp, blurPercent, alpha,
                 effectiveDuotone, dimAmount, state.grain, grainCounts,
                 touchPointsArray, touchIntensitiesArray, aspectRatio, timeSeconds,
-            )
+            ) }
         }
 
         val transition = activeTransition
@@ -390,6 +423,9 @@ class ShimmerRenderer(private val callbacks: Callbacks, mediaContext: android.co
         if (activeTransition == null && currentLayer.image.presentationReady) {
             callbacks.onImagePresented(currentLayer.imageId, currentLayer.presentationToken)
             callbacks.onMediaFrameState(currentLayer.imageId, currentLayer.presentationToken, currentLayer.image.mediaState)
+            currentLayer.image.mediaCompletionProof?.let { proof ->
+                callbacks.onMediaPlaybackCompleted(currentLayer.imageId, currentLayer.presentationToken, proof, currentLayer.image.mediaState == dev.abdus.apps.shimmer.media.MediaFrameState.WAITING_LOOP)
+            }
         }
         val now = SystemClock.uptimeMillis()
         if (frameInputUptime > 0L) {
@@ -418,7 +454,7 @@ class ShimmerRenderer(private val callbacks: Callbacks, mediaContext: android.co
      * Switches to [imageSet] with [spec] (P5). [transform] is its P3 placement; null keeps the
      * legacy aspect-fill framing with parallax (P0, splash and settings previews).
      */
-    fun setImage(imageSet: ImageSet, transform: ImageTransform? = null, spec: TransitionSpec = defaultTransition) {
+    fun setImage(imageSet: ImageSet, transform: ImageTransform? = null, spec: TransitionSpec = defaultTransition, forceMediaRestart: Boolean = false) {
         if (!surfaceCreated) {
             pendingImage = PendingImage(imageSet, transform, spec)
             return
@@ -452,9 +488,10 @@ class ShimmerRenderer(private val callbacks: Callbacks, mediaContext: android.co
         animationController.updateTargetState(
             animationController.targetRenderState.copy(imageSet = imageSet)
         )
+        if (forceMediaRestart && spec.animated) animator.start(0f, 1f)
         val stats = transitionStats
         if (spec.animated && animator.isRunning) {
-            activeTransition = ActiveTransition(spec, stats?.open(spec.effect, spec.durationMillis), stats, hiddenEpoch)
+            activeTransition = ActiveTransition(spec, stats?.open(spec.effect, spec.durationMillis), stats, hiddenEpoch).apply { waitingForMedia = forceMediaRestart }
         } else {
             // Instant switch: the outgoing image is released before the next frame.
             previousLayer.image.release()
@@ -468,6 +505,13 @@ class ShimmerRenderer(private val callbacks: Callbacks, mediaContext: android.co
             )
         }
         callbacks.requestRender()
+    }
+
+    /** GL-only: repeat the same asset without recording a new playlist/history step. */
+    fun restartMediaLoop(imageSet: ImageSet, spec: TransitionSpec, isCurrent: () -> Boolean): Boolean {
+        if (!surfaceCreated || currentLayer.presentationToken !== imageSet || !isCurrent()) return false
+        setImage(imageSet, currentLayer.transform, spec, forceMediaRestart = true)
+        return true
     }
 
     /**

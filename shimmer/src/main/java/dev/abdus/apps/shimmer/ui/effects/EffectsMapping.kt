@@ -19,13 +19,13 @@ object EffectsMapping {
         }
     }
 
-    fun saveFitMode(preferences: WallpaperPreferences, mode: FitMode) {
+    fun saveFitMode(preferences: WallpaperPreferences, mode: FitMode, moving: Boolean = false) {
         when (mode) {
-            FitMode.SMART -> preferences.setP3SmartFit()
-            FitMode.FILL -> preferences.setP3DefaultFitMode(P3FitMode.COVER)
-            FitMode.FIT_WIDTH -> preferences.setP3DefaultFitMode(P3FitMode.FIT_WIDTH)
-            FitMode.FIT_HEIGHT -> preferences.setP3DefaultFitMode(P3FitMode.FIT_HEIGHT)
-            FitMode.COMPLETE -> preferences.setP3DefaultFitMode(P3FitMode.CONTAIN)
+            FitMode.SMART -> preferences.setP3SmartFit(moving)
+            FitMode.FILL -> preferences.setP3DefaultFitMode(P3FitMode.COVER, moving)
+            FitMode.FIT_WIDTH -> preferences.setP3DefaultFitMode(P3FitMode.FIT_WIDTH, moving)
+            FitMode.FIT_HEIGHT -> preferences.setP3DefaultFitMode(P3FitMode.FIT_HEIGHT, moving)
+            FitMode.COMPLETE -> preferences.setP3DefaultFitMode(P3FitMode.CONTAIN, moving)
         }
     }
 

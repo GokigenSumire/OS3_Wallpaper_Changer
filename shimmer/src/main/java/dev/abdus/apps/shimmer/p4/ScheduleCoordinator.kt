@@ -62,7 +62,7 @@ class ScheduleCoordinator internal constructor(context: Context, private val env
     val wallpaperTarget: WallpaperTarget = WallpaperTarget.HOME) {
     private val app = context.applicationContext
     private val store = ScheduleStore(app, wallpaperTarget)
-    private val machine = ScheduleMachine(store.loadSettings(), store.loadState())
+    private val machine = ScheduleMachine(store.loadRuntimeSettings(), store.loadState())
     private val handler = Handler(Looper.getMainLooper())
     private val targets = LinkedHashMap<String, Entry>()
     private var visibleOrder = 0L
@@ -75,7 +75,10 @@ class ScheduleCoordinator internal constructor(context: Context, private val env
 
     /** Only the settings key: our own state/log writes must not loop back. */
     private val settingsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == ScheduleStore.KEY_SETTINGS) drive { machine.updateSettings(store.loadSettings(), it) }
+        if (key == ScheduleStore.KEY_SETTINGS) {
+            drive { machine.updateSettings(store.loadRuntimeSettings(), it) }
+            dev.abdus.apps.shimmer.media.MediaPlaybackOwner.settingsChanged()
+        }
     }
 
     private val receiver = object : BroadcastReceiver() {
@@ -150,6 +153,13 @@ class ScheduleCoordinator internal constructor(context: Context, private val env
     fun onEditEnded(id: String) {
         if (id in targets) drive { machine.onEditEnded(it) }
     }
+
+    /** Completion may only advance the most recently visible formal Engine of this target. */
+    fun latestSequence(): Long = machine.state.seq
+
+    fun isMediaExecutor(id: String, respectPause: Boolean = true): Boolean = targets[id]?.let { entry ->
+        entry.visible && executor() === entry.target && (!respectPause || !store.loadSettings().pauseAll)
+    } == true
 
     private fun anyVisible(): Boolean = targets.values.any { it.visible }
 

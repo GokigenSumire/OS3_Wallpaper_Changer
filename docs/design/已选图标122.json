@@ -1,0 +1,15 @@
+{
+  "status": "PASS",
+  "selected": "E5 / 用户确认第6款",
+  "versionCode": 122,
+  "geometryUnchanged": true,
+  "monochromeUnchanged": true,
+  "meanSaturationBefore": 0.29159697298677306,
+  "meanSaturationAfter": 0.451228309365675,
+  "resources": {
+    "background": "695C5EAF5A2108E7F1F3F7D82A88DAD7CF1B67F6246F61CF12FBDC38D1AEBEE9",
+    "foreground": "F62C937E53CE6A9420FEF5177158DA1A70EADFA700103B1504CCDA318077101F",
+    "monochrome": "E2A775E302F466CA4D7D8E571BD3157CE5183C8D282D2823F3813A400796758F"
+  },
+  "device": "NOT_RUN"
+}

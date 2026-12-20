@@ -21,8 +21,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import dev.abdus.apps.shimmer.ui.effects.GlassEffectDefaults
@@ -55,7 +54,7 @@ fun WallpaperPageTopAppBar(
             val localIndicator by animateFloatAsState(activeTarget.ordinal.toFloat(),
                 animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
                 label = "wallpaper-target-pill")
-            val indicator = LocalWallpaperPillProgress.current ?: localIndicator
+            val indicator = LocalWallpaperPillProgress.current?.value ?: localIndicator
             BoxWithConstraints(Modifier.widthIn(max = 140.dp).height(48.dp)
                 .guideAnchor(GuideAnchor.TARGET, targetEnabled && header != null)
                 .clip(CircleShape).background(GlassEffectDefaults.bottomBarContainerColor()).padding(4.dp)) {
@@ -75,9 +74,9 @@ fun WallpaperPageTopAppBar(
                                 stateDescription = if (selected) "当前目标" else "切换目标"
                             }, verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center) {
-                            if (selected) Icon(Icons.Default.Check, null, Modifier.size(14.dp), tint = contentColor)
                             Text(WallpaperTargetUi.label(target), style = MaterialTheme.typography.labelLarge,
-                                color = contentColor, maxLines = 1)
+                                color = contentColor, maxLines = 1,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
                         }
                     }
                 }

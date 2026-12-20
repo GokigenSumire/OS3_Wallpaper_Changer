@@ -39,7 +39,7 @@ internal fun ItemSoundButton(uri: String, name: String, target: WallpaperTarget,
     }
     val media = kind ?: return
     // Revision also causes recomposition when a global switch changes outside this row.
-    val global = remember(revision, media) { MediaPreferences.soundEnabled(context, media) }
+    val global = remember(revision, media, target) { MediaPreferences.soundEnabled(context, media, target) }
     if (media == MediaKind.IMAGE || !global) return
     val soundOn = remember(revision, uri, target) { MediaPreferences.itemSoundEnabled(context, uri, target) }
     OutlinedIconToggleButton(checked = soundOn,

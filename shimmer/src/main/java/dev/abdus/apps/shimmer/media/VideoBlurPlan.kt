@@ -12,6 +12,12 @@ object VideoBlurPlan {
     data class Size(val width: Int, val height: Int)
     data class Kernel(val weights: FloatArray, val offsets: FloatArray)
 
+    fun fillSize(width: Int, height: Int): Size {
+        require(width > 0 && height > 0)
+        val scale = minOf(1.0, 192.0 / max(width, height))
+        return Size(max(32, (width * scale).roundToInt()), max(32, (height * scale).roundToInt()))
+    }
+
     fun size(width: Int, height: Int): Size {
         require(width > 0 && height > 0)
         val scale = minOf(0.5, MAX_LONG_EDGE.toDouble() / max(width, height))

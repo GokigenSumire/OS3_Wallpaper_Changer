@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -24,16 +25,16 @@ class TargetTransitionRequests(initial: WallpaperTarget) {
     fun isCurrent(ticket: Ticket): Boolean = current === ticket
 }
 
-data class TargetContentTransition(val alpha: Float = 1f, val blocked: Boolean = false)
+data class TargetContentTransition(val alpha: Float = 1f, val blocked: Boolean = false, val animatedAlpha: State<Float>? = null)
 val LocalTargetContentTransition = staticCompositionLocalOf { TargetContentTransition() }
-val LocalWallpaperPillProgress = staticCompositionLocalOf<Float?> { null }
+val LocalWallpaperPillProgress = staticCompositionLocalOf<State<Float>?> { null }
 
 /** Fade the body only. A shield blocks old-target operations while the header remains available. */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun WallpaperTargetContent(content: @Composable BoxScope.() -> Unit) {
     val transition = LocalTargetContentTransition.current
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = transition.alpha }
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = transition.animatedAlpha?.value ?: transition.alpha }
         .semantics { if (transition.blocked) invisibleToUser() }) {
         content()
         if (transition.blocked) Box(Modifier.matchParentSize().pointerInput(Unit) {

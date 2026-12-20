@@ -21,6 +21,22 @@ class ScheduleStoreTest {
     fun clear() {
         preferences.edit().clear().commit()
     }
+    @Test fun cycleMasterRoundTripsIndependentlyByTargetAndRetainsConditions() {
+        val lock = ScheduleStore(context, dev.abdus.apps.shimmer.p10.WallpaperTarget.LOCK)
+        val value = ScheduleSettings(onLock = true, onUnlock = true, lockCycleEnabled = false)
+        store.saveSettings(value)
+        assertEquals(value, store.loadSettings())
+        assertEquals(ScheduleSettings(), lock.loadSettings())
+    }
+    @Test fun runtimeUsesAllThreeHiddenConditionsWithoutAutomaticallyEnablingAnOldOffGroup() {
+        store.saveSettings(ScheduleSettings())
+        val off = store.loadRuntimeSettings()
+        assertTrue(off.onLock && off.onScreenOff && off.onUnlock)
+        org.junit.Assert.assertFalse(off.lockCycleActive)
+        store.saveSettings(ScheduleSettings(onUnlock = true))
+        val enabled = store.loadRuntimeSettings()
+        assertTrue(enabled.lockCycleActive && enabled.onLock && enabled.onScreenOff && enabled.onUnlock)
+    }
 
     @Test
     fun settingsAndStateRoundTrip() {

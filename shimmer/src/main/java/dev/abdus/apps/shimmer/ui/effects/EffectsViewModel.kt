@@ -60,6 +60,7 @@ class EffectsViewModel @JvmOverloads constructor(
 
             _uiState.value = _uiState.value.copy(
                 selectedFitMode = fitMode,
+                selectedMovingFitMode = EffectsMapping.fitModeOf(preferences.getP3Defaults(true)),
                 blurFillEnabled = blurFillEnabled,
                 inheritPreviousEnabled = p3Defaults.inheritPrevious,
                 selectedTransition = transitionEffect,
@@ -71,6 +72,7 @@ class EffectsViewModel @JvmOverloads constructor(
                 unlockEnabled = scheduleSettings.onUnlock,
                 lockEnabled = scheduleSettings.onLock,
                 screenOffEnabled = scheduleSettings.onScreenOff,
+                lockCycleEnabled = scheduleSettings.lockCycleActive,
                 slideDirection = transitionSettings.direction,
                 intervalValue = scheduleSettings.interval.value,
                 intervalUnit = scheduleSettings.interval.unit,
@@ -101,34 +103,37 @@ class EffectsViewModel @JvmOverloads constructor(
 
     /** P9-SETTINGS-02：解锁时切换开关。 */
     fun toggleUnlock(enabled: Boolean) {
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(unlockEnabled = enabled)
-            val settings = scheduleStore.loadSettings()
-            scheduleStore.saveSettings(settings.copy(onUnlock = enabled))
-        }
+        editLockCycle { it.copy(onUnlock = enabled) }
     }
 
     fun toggleLock(enabled: Boolean) {
-        viewModelScope.launch {
-            val settings = scheduleStore.loadSettings()
-            scheduleStore.saveSettings(settings.copy(onLock = enabled))
-            _uiState.value = _uiState.value.copy(lockEnabled = enabled)
-        }
+        editLockCycle { it.copy(onLock = enabled) }
     }
 
     fun toggleScreenOff(enabled: Boolean) {
+        editLockCycle { it.copy(onScreenOff = enabled) }
+    }
+    fun toggleLockCycle(enabled: Boolean) {
         viewModelScope.launch {
-            val settings = scheduleStore.loadSettings()
-            scheduleStore.saveSettings(settings.copy(onScreenOff = enabled))
-            _uiState.value = _uiState.value.copy(screenOffEnabled = enabled)
+            scheduleStore.updateSettings { it.copy(lockCycleEnabled = enabled, onLock = true, onScreenOff = true, onUnlock = true) }
+            refresh()
+        }
+    }
+    private fun editLockCycle(edit: (dev.abdus.apps.shimmer.p4.ScheduleSettings) -> dev.abdus.apps.shimmer.p4.ScheduleSettings) {
+        viewModelScope.launch {
+            scheduleStore.updateSettings { previous ->
+                val next = edit(previous)
+                next.copy(lockCycleEnabled = previous.lockCycleActive && (next.onLock || next.onUnlock || next.onScreenOff))
+            }
+            refresh()
         }
     }
 
-    fun setFitMode(fitMode: FitMode) {
+    fun setFitMode(fitMode: FitMode, moving: Boolean = false) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(selectedFitMode = fitMode)
+            _uiState.value = if (moving) _uiState.value.copy(selectedMovingFitMode = fitMode) else _uiState.value.copy(selectedFitMode = fitMode)
             // 智能写入 SMART 标记，其余写入具体方式
-            EffectsMapping.saveFitMode(preferences, fitMode)
+            EffectsMapping.saveFitMode(preferences, fitMode, moving)
         }
     }
 
@@ -231,6 +236,7 @@ class EffectsViewModel @JvmOverloads constructor(
  */
 data class EffectsUiState(
     val selectedFitMode: FitMode = FitMode.SMART,
+    val selectedMovingFitMode: FitMode = FitMode.SMART,
     val blurFillEnabled: Boolean = false,
     /** P9-PLAYBACK-ENTRIES-01：旧 P2 页的"新图继承上一张的调整"，与 P3 默认读写同一个键。 */
     val inheritPreviousEnabled: Boolean = false,
@@ -251,5 +257,6 @@ data class EffectsUiState(
     val unlockEnabled: Boolean = false,
     val lockEnabled: Boolean = false,
     val screenOffEnabled: Boolean = false,
+    val lockCycleEnabled: Boolean = false,
     val isLoading: Boolean = true
 )

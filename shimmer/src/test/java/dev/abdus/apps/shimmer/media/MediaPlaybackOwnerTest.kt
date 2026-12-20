@@ -36,18 +36,45 @@ class MediaPlaybackOwnerTest {
     private val players = mutableListOf<Fake>()
     private var renders = 0
     private var soundService: org.robolectric.android.controller.ServiceController<MediaSoundService>? = null
-    private fun owner(audio: Boolean = false, visible: Boolean = true, target: dev.abdus.apps.shimmer.p10.WallpaperTarget = dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME) = MediaPlaybackOwner(context, { renders++ }, audio, target) { _, _ -> Fake().also(players::add).proxy }
+    private fun owner(audio: Boolean = false, visible: Boolean = true, target: dev.abdus.apps.shimmer.p10.WallpaperTarget = dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME, formal: Boolean = audio) = MediaPlaybackOwner(context, { renders++ }, audio, target, formal) { _, _ -> Fake().also(players::add).proxy }
         .also {
             if (audio && soundService == null) {
                 soundService = org.robolectric.Robolectric.buildService(MediaSoundService::class.java).create().startCommand(0, 1)
             }
             if (visible) it.setAllowed(true)
         }
-    private fun open(owner: MediaPlaybackOwner, motion: Boolean = false, hdr: Boolean = false): MediaPlaybackOwner.Session {
+    private fun open(owner: MediaPlaybackOwner, motion: Boolean = false, hdr: Boolean = false, asset: Any = Any()): MediaPlaybackOwner.Session {
         val surface = Surface(SurfaceTexture(0).also(textures::add)).also(surfaces::add)
-        return owner.open(MediaClip("content://tests/original", if (motion) MediaKind.MOTION_PHOTO else MediaKind.VIDEO, hdr = hdr), surface).also(sessions::add)
+        return owner.open(MediaClip("content://tests/original", if (motion) MediaKind.MOTION_PHOTO else MediaKind.VIDEO, hdr = hdr), surface, asset).also(sessions::add)
+    }
+    @Test fun desktopModeChangeMustNotChangeTheLiveLockPlayer() {
+        val desktop = open(owner())
+        val lock = open(owner(target = dev.abdus.apps.shimmer.p10.WallpaperTarget.LOCK))
+        shadowOf(Looper.getMainLooper()).idle()
+        MediaPreferences.setPlaybackMode(context, MediaKind.VIDEO, MotionMode.STILL)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(MotionMode.STILL, desktop.mode)
+        assertEquals(MotionMode.LOOP, lock.mode)
+    }
+    @Test fun lockModeChangeDoesNotReleaseOrRestartTheDesktopDecoder() {
+        val desktop = open(owner())
+        val lock = open(owner(target = dev.abdus.apps.shimmer.p10.WallpaperTarget.LOCK))
+        shadowOf(Looper.getMainLooper()).idle()
+        val desktopPlayer = players.first()
+        MediaPreferences.setPlaybackMode(context, MediaKind.VIDEO, MotionMode.STILL, dev.abdus.apps.shimmer.p10.WallpaperTarget.LOCK)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(MotionMode.LOOP, desktop.mode)
+        assertFalse(desktopPlayer.released)
+        assertEquals(MotionMode.STILL, lock.mode)
     }
     @Before fun resetMode() {
+        MediaPreferences.setPlaybackMode(context, MediaKind.VIDEO, MotionMode.LOOP)
+        dev.abdus.apps.shimmer.p10.WallpaperTarget.values().forEach { target ->
+            listOf(MediaKind.MOTION_PHOTO, MediaKind.VIDEO).forEach {
+                MediaPreferences.setAdvanceOnEnd(context, it, target, false)
+                MediaLoopPreferences.save(context, it, target, dev.abdus.apps.shimmer.p5.TransitionSettings(choice = dev.abdus.apps.shimmer.p5.TransitionChoice.NONE))
+            }
+        }
         MediaPreferences.setSoundEnabled(context, MediaKind.VIDEO, false)
         MediaPreferences.setSoundEnabled(context, MediaKind.MOTION_PHOTO, false)
         MediaPreferences.setMotionMode(context, MotionMode.LOOP)
@@ -72,7 +99,7 @@ class MediaPlaybackOwnerTest {
     }
     @Test fun itemMuteIsScopedToExactUriAndWallpaperTarget() {
         val home = dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME
-        MediaPreferences.setSoundEnabled(context, MediaKind.VIDEO, true)
+        MediaPreferences.setSoundEnabled(context, MediaKind.VIDEO, true, dev.abdus.apps.shimmer.p10.WallpaperTarget.LOCK)
         MediaPreferences.setItemSoundEnabled(context, "content://tests/original", home, false)
         val session = open(owner(audio = true, target = dev.abdus.apps.shimmer.p10.WallpaperTarget.LOCK))
         val p = players.single(); p.firstFrame(); session.frameConsumed()
@@ -140,6 +167,237 @@ class MediaPlaybackOwnerTest {
         assertTrue(p.released)
         assertEquals(0f, p.volume, 0f)
         assertEquals(MediaFrameState.STILL, session.state)
+    }
+    @Test fun videoHasIndependentOnceStillAndLoopModes() {
+        val session = open(owner()); val loop = players.single()
+        MediaPreferences.setPlaybackMode(context, MediaKind.VIDEO, MotionMode.STILL)
+        assertTrue(loop.released); assertEquals(MediaFrameState.STILL, session.state)
+        MediaPreferences.setPlaybackMode(context, MediaKind.VIDEO, MotionMode.ONCE)
+        assertEquals(Player.REPEAT_MODE_OFF, players.last().repeat)
+        players.last().ended()
+        assertEquals(MediaFrameState.ENDED, session.state); assertTrue(players.last().released)
+        MediaPreferences.setPlaybackMode(context, MediaKind.VIDEO, MotionMode.LOOP)
+        assertEquals(Player.REPEAT_MODE_ONE, players.last().repeat)
+        assertEquals(MotionMode.LOOP, MediaPreferences.motionMode(context))
+    }
+    @Test fun advanceAfterFinitePlaybackRetainsConsumedFrameAtTheEnd() {
+        val target = dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME
+        MediaPreferences.setPlaybackMode(context, MediaKind.VIDEO, MotionMode.ONCE)
+        MediaPreferences.setAdvanceOnEnd(context, MediaKind.VIDEO, target, true)
+        val owner = owner(); val session = open(owner); val p = players.single()
+        assertEquals(Player.REPEAT_MODE_OFF, p.repeat)
+        p.firstFrame(); session.frameConsumed(); p.ended()
+        assertEquals(MediaFrameState.WAITING_NEXT, session.state)
+        assertTrue(p.released); assertTrue(session.resumeFrameHeld)
+        val proof = session.completionProof()!!; assertTrue(proof())
+        p.ended(); session.frameConsumed()
+        owner.setAllowed(false); owner.setAllowed(true)
+        assertEquals(1, players.size)
+        assertEquals(MediaFrameState.WAITING_NEXT, session.state)
+        MediaPreferences.setAdvanceOnEnd(context, MediaKind.VIDEO, target, false)
+        assertFalse(proof())
+        assertEquals(2, players.size); assertEquals(Player.REPEAT_MODE_OFF, players.last().repeat)
+    }
+    @Test fun completionAppliesToMotionPhotosButNeverOverridesStillModeOrOtherTarget() {
+        val target = dev.abdus.apps.shimmer.p10.WallpaperTarget.LOCK
+        MediaPreferences.setAdvanceOnEnd(context, MediaKind.MOTION_PHOTO, target, true)
+        MediaPreferences.setMotionMode(context, MotionMode.STILL, target)
+        val owner = owner(target = target); val session = open(owner, motion = true)
+        assertTrue(players.isEmpty()); assertEquals(MediaFrameState.STILL, session.state)
+        MediaPreferences.setMotionMode(context, MotionMode.ONCE, target)
+        assertEquals(Player.REPEAT_MODE_OFF, players.last().repeat)
+        players.last().firstFrame(); session.frameConsumed(); players.last().ended()
+        assertEquals(MediaFrameState.WAITING_NEXT, session.state)
+        open(owner())
+        assertEquals(Player.REPEAT_MODE_ONE, players.last().repeat)
+    }
+    @Test fun failedAndClosedPlaybackCannotBecomeCompleted() {
+        MediaPreferences.setAdvanceOnEnd(context, MediaKind.VIDEO, dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME, true)
+        val session = open(owner()); val p = players.single()
+        p.fail(); p.ended()
+        assertEquals(MediaFrameState.FALLBACK_ERROR, session.state)
+        session.close(); p.ended()
+        assertEquals(MediaFrameState.FALLBACK_ERROR, session.state)
+    }
+    @Test fun loopTransitionRetainsAFrameAndIssuesOneStableProofPerSession() {
+        val target = dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME
+        MediaLoopPreferences.save(context, MediaKind.VIDEO, target, dev.abdus.apps.shimmer.p5.TransitionSettings())
+        val session = open(owner(formal = true)); val p = players.single()
+        assertEquals(Player.REPEAT_MODE_OFF, p.repeat)
+        p.firstFrame(); session.frameConsumed(); p.ended()
+        assertEquals(MediaFrameState.WAITING_LOOP, session.state)
+        assertTrue(session.resumeFrameHeld)
+        val proof = session.completionProof()!!; assertSame(proof, session.completionProof()); assertTrue(proof())
+        session.close(); assertFalse(proof())
+    }
+    @Test fun previewNativeLoopIsUnaffectedByFormalLoopEffects() {
+        MediaLoopPreferences.save(context, MediaKind.VIDEO, dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME, dev.abdus.apps.shimmer.p5.TransitionSettings())
+        open(owner(formal = false))
+        assertEquals(Player.REPEAT_MODE_ONE, players.single().repeat)
+    }
+    @Test fun nextItemAndStillModesTakePriorityOverLoopEffects() {
+        val target = dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME
+        MediaLoopPreferences.save(context, MediaKind.MOTION_PHOTO, target, dev.abdus.apps.shimmer.p5.TransitionSettings())
+        MediaPreferences.setAdvanceOnEnd(context, MediaKind.MOTION_PHOTO, target, true)
+        MediaPreferences.setMotionMode(context, MotionMode.ONCE)
+        val session = open(owner(formal = true), motion = true); val p = players.single()
+        p.firstFrame(); session.frameConsumed(); p.ended()
+        assertEquals(MediaFrameState.WAITING_NEXT, session.state)
+        val proof = session.completionProof()!!
+        MediaPreferences.setMotionMode(context, MotionMode.STILL)
+        assertFalse(proof()); assertNull(session.completionProof()); assertEquals(MediaFrameState.STILL, session.state)
+    }
+    @Test fun oncePlaybackDoesNotBecomeALoopWithLoopEffectsSelected() {
+        MediaLoopPreferences.save(context, MediaKind.VIDEO, dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME, dev.abdus.apps.shimmer.p5.TransitionSettings())
+        MediaPreferences.setPlaybackMode(context, MediaKind.VIDEO, MotionMode.ONCE)
+        val session = open(owner(formal = true)); players.single().ended()
+        assertEquals(MediaFrameState.ENDED, session.state); assertNull(session.completionProof())
+    }
+    @Test fun finiteNativeRepeatsStopAfterExactlyThreeTotalPlaysWithoutRecreatingDecoder() {
+        MediaPreferences.setPlaybackCount(context, MediaKind.VIDEO, 3)
+        val session = open(owner()); val p = players.single()
+        p.firstFrame(); session.frameConsumed()
+        p.repeatEvent(Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+        p.repeatEvent(); assertEquals(Player.REPEAT_MODE_ONE, p.repeat)
+        assertEquals(MediaFrameState.VIDEO, session.state); assertNull(session.completionProof())
+        p.repeatEvent(); assertEquals(Player.REPEAT_MODE_OFF, p.repeat)
+        assertFalse(p.released); assertEquals(1, players.size)
+        p.ended(); assertEquals(MediaFrameState.ENDED, session.state); assertTrue(p.released)
+        assertNull(session.completionProof())
+    }
+    @Test fun finitePlaysAdvanceOnlyAfterLastPlayAndOnlyForSelectedTarget() {
+        val home = dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME
+        MediaPreferences.setPlaybackCount(context, MediaKind.MOTION_PHOTO, 2)
+        MediaPreferences.setAdvanceOnEnd(context, MediaKind.MOTION_PHOTO, home, true)
+        val a = open(owner(target = home), motion = true); val first = players.last()
+        first.firstFrame(); a.frameConsumed(); first.repeatEvent()
+        assertNull(a.completionProof()); first.ended()
+        assertEquals(MediaFrameState.WAITING_NEXT, a.state); assertNotNull(a.completionProof())
+        MediaPreferences.setPlaybackCount(context, MediaKind.MOTION_PHOTO, 2, dev.abdus.apps.shimmer.p10.WallpaperTarget.LOCK)
+        val b = open(owner(target = dev.abdus.apps.shimmer.p10.WallpaperTarget.LOCK), motion = true)
+        players.last().repeatEvent(); players.last().ended()
+        assertEquals(MediaFrameState.ENDED, b.state)
+    }
+    @Test fun unlimitedNeverAdvancesEvenWithCompletionSwitchEnabled() {
+        MediaPreferences.setAdvanceOnEnd(context, MediaKind.VIDEO, dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME, true)
+        val a = open(owner()); val p = players.single(); p.firstFrame(); a.frameConsumed()
+        repeat(5) { p.repeatEvent() }
+        assertEquals(Player.REPEAT_MODE_ONE, p.repeat); assertNull(a.completionProof())
+        assertEquals(MediaFrameState.VIDEO, a.state); assertFalse(p.released)
+    }
+    @Test fun finiteLoopTransitionsRetainCountAcrossSessionsOfSamePresentationAsset() {
+        val target = dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME
+        MediaPreferences.setPlaybackCount(context, MediaKind.VIDEO, 3)
+        MediaPreferences.setAdvanceOnEnd(context, MediaKind.VIDEO, target, true)
+        MediaLoopPreferences.save(context, MediaKind.VIDEO, target, dev.abdus.apps.shimmer.p5.TransitionSettings())
+        val owner = owner(formal = true); val asset = Any()
+        repeat(3) { index ->
+            val s = open(owner, asset = asset); val p = players.last()
+            assertEquals(Player.REPEAT_MODE_OFF, p.repeat)
+            p.firstFrame(); s.frameConsumed(); p.ended()
+            assertEquals(if (index == 2) MediaFrameState.WAITING_NEXT else MediaFrameState.WAITING_LOOP, s.state)
+            val proof = s.completionProof()!!; assertTrue(proof()); s.close(); assertFalse(proof())
+        }
+        assertEquals(3, players.size)
+    }
+    @Test fun unlimitedLoopEffectsStillLoopWithCompletionSwitchEnabled() {
+        val target = dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME
+        MediaPreferences.setAdvanceOnEnd(context, MediaKind.VIDEO, target, true)
+        MediaLoopPreferences.save(context, MediaKind.VIDEO, target, dev.abdus.apps.shimmer.p5.TransitionSettings())
+        val s = open(owner(formal = true)); players.single().ended()
+        assertEquals(MediaFrameState.WAITING_LOOP, s.state)
+    }
+    @Test fun finiteCountSurvivesVisibilitySoundAndRestartOfTheCurrentPlay() {
+        MediaPreferences.setPlaybackCount(context, MediaKind.VIDEO, 3)
+        val owner = owner(); val s = open(owner); val p = players.single()
+        p.firstFrame(); s.frameConsumed(); p.repeatEvent(); p.position = 800
+        MediaPreferences.setSoundEnabled(context, MediaKind.VIDEO, true)
+        assertEquals(1, players.size)
+        owner.setAllowed(false); p.repeatEvent(); owner.setAllowed(true)
+        val resumed = players.last(); assertEquals(800L, resumed.seek)
+        resumed.firstFrame(); s.frameConsumed(); resumed.repeatEvent()
+        assertEquals(Player.REPEAT_MODE_OFF, resumed.repeat)
+        s.restartFromBeginning(); val restarted = players.last()
+        assertEquals(0L, restarted.seek); assertEquals(Player.REPEAT_MODE_OFF, restarted.repeat)
+        restarted.ended(); assertEquals(MediaFrameState.ENDED, s.state)
+    }
+    @Test fun changingCountInvalidatesOldProofAndOldCallbacksCannotSpendNewCount() {
+        MediaPreferences.setPlaybackCount(context, MediaKind.VIDEO, 1)
+        MediaPreferences.setAdvanceOnEnd(context, MediaKind.VIDEO, dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME, true)
+        val s = open(owner()); val old = players.single(); old.ended(); val proof = s.completionProof()!!
+        MediaPreferences.setPlaybackCount(context, MediaKind.VIDEO, 3)
+        assertFalse(proof()); old.repeatEvent(); old.ended()
+        val next = players.last(); next.repeatEvent(); assertEquals(Player.REPEAT_MODE_ONE, next.repeat)
+        next.repeatEvent(); assertEquals(Player.REPEAT_MODE_OFF, next.repeat); next.ended()
+        assertEquals(MediaFrameState.WAITING_NEXT, s.state)
+    }
+    @Test fun sameUriWithDifferentAssetStartsItsOwnCount() {
+        MediaPreferences.setPlaybackCount(context, MediaKind.VIDEO, 2)
+        val owner = owner(); val a = open(owner); players.last().repeatEvent(); a.close()
+        val b = open(owner); val p = players.last()
+        assertEquals(Player.REPEAT_MODE_ONE, p.repeat); p.repeatEvent(); p.ended()
+        assertEquals(MediaFrameState.ENDED, b.state)
+    }
+    @Test fun reopeningCompletedPresentationDoesNotAddAnotherPlay() {
+        MediaPreferences.setPlaybackCount(context, MediaKind.VIDEO, 2)
+        val owner = owner(); val asset = Any(); val a = open(owner, asset = asset)
+        players.last().repeatEvent(); players.last().ended(); a.close()
+        val b = open(owner, asset = asset)
+        assertEquals(1, players.size); assertEquals(MediaFrameState.ENDED, b.state)
+        b.restartFromBeginning(); assertEquals(1, players.size)
+        assertEquals(MediaFrameState.ENDED, b.state)
+    }
+    @Test fun keyguardRestartPreservesCompletedCountAndNeverRepeatsAfterTheLimit() {
+        MediaPreferences.setPlaybackCount(context, MediaKind.VIDEO, 3)
+        MediaPreferences.setRestartSettings(context, MediaRestartSettings(true, true, true))
+        val owner = owner(); owner.observeKeyguard(false); val s = open(owner)
+        players.last().repeatEvent() // One full play completed; restart only the second play.
+        owner.observeKeyguard(true)
+        val second = players.last(); assertEquals(0L, second.seek)
+        assertEquals(Player.REPEAT_MODE_ONE, second.repeat)
+        owner.observeKeyguard(true); assertEquals(2, players.size)
+        second.repeatEvent(); assertEquals(Player.REPEAT_MODE_OFF, second.repeat)
+        owner.observeKeyguard(false)
+        val third = players.last(); assertEquals(Player.REPEAT_MODE_OFF, third.repeat)
+        third.ended(); assertEquals(MediaFrameState.ENDED, s.state)
+        owner.observeKeyguard(true); owner.observeKeyguard(false)
+        assertEquals(3, players.size); assertEquals(MediaFrameState.ENDED, s.state)
+    }
+    @Test fun finiteCompletionWithBothAdvanceSwitchesOffCannotIssueNextItemProof() {
+        for (motion in listOf(false, true)) {
+            val kind = if (motion) MediaKind.MOTION_PHOTO else MediaKind.VIDEO
+            MediaPreferences.setPlaybackCount(context, kind, 2)
+            val s = open(owner(), motion = motion); val p = players.last()
+            p.firstFrame(); s.frameConsumed(); p.repeatEvent(); p.ended()
+            assertEquals(MediaFrameState.ENDED, s.state); assertNull(s.completionProof())
+            p.ended(); s.frameConsumed(); assertNull(s.completionProof()); s.close()
+        }
+    }
+    @Test fun finiteLoopEffectsDoNotAdvanceAfterTheLimitWhenSwitchIsOff() {
+        val home = dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME
+        for (motion in listOf(false, true)) {
+            val kind = if (motion) MediaKind.MOTION_PHOTO else MediaKind.VIDEO
+            MediaPreferences.setPlaybackCount(context, kind, 2)
+            MediaLoopPreferences.save(context, kind, home, dev.abdus.apps.shimmer.p5.TransitionSettings())
+            val owner = owner(formal = true); val asset = Any()
+            val first = open(owner, motion = motion, asset = asset); players.last().ended()
+            assertEquals(MediaFrameState.WAITING_LOOP, first.state); first.close()
+            val second = open(owner, motion = motion, asset = asset); players.last().ended()
+            assertEquals(MediaFrameState.ENDED, second.state); assertNull(second.completionProof()); second.close()
+        }
+    }
+    @Test fun disabledRestartGroupKeepsSelectedTriggersButDoesNotSeek() {
+        MediaPreferences.setRestartSettings(context, MediaRestartSettings(false, true, true))
+        val owner = owner(); owner.observeKeyguard(false); open(owner)
+        owner.observeKeyguard(true); owner.observeKeyguard(false)
+        assertEquals(1, players.size)
+    }
+    @Test fun maximumCountDoesNotStopBefore999TotalPlays() {
+        MediaPreferences.setPlaybackCount(context, MediaKind.VIDEO, 999)
+        val s = open(owner()); val p = players.single()
+        repeat(997) { p.repeatEvent(); assertEquals(Player.REPEAT_MODE_ONE, p.repeat) }
+        p.repeatEvent(); assertEquals(Player.REPEAT_MODE_OFF, p.repeat)
+        p.ended(); assertEquals(MediaFrameState.ENDED, s.state)
     }
     @After fun close() {
         sessions.forEach { it.close() }
@@ -252,7 +510,7 @@ class MediaPlaybackOwnerTest {
         owner.setAllowed(true)
         assertEquals(650L, players.last().seek)
     }
-    @Test fun eventCanReplayAnEndedOncePhotoButNeverCreatesAStillDecoder() {
+    @Test fun eventCannotExceedAnEndedOncePhotoLimitOrCreateAStillDecoder() {
         MediaPreferences.setRestartOnUnlock(context, true)
         MediaPreferences.setMotionMode(context, MotionMode.ONCE)
         val owner = owner(); owner.observeKeyguard(true)
@@ -261,7 +519,8 @@ class MediaPlaybackOwnerTest {
         assertEquals(MediaFrameState.ENDED, session.state)
         owner.observeKeyguard(false)
         assertEquals(0L, players.last().seek)
-        assertEquals(MediaFrameState.PREPARING, session.state)
+        assertEquals(1, players.size)
+        assertEquals(MediaFrameState.ENDED, session.state)
         MediaPreferences.setMotionMode(context, MotionMode.STILL)
         val count = players.size
         owner.observeKeyguard(true); owner.observeKeyguard(false)
@@ -421,6 +680,9 @@ class MediaPlaybackOwnerTest {
             }
         } as Player
         fun ended() { listeners.toList().forEach { it.onPlaybackStateChanged(Player.STATE_ENDED) } }
+        fun repeatEvent(reason: Int = Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+            listeners.toList().forEach { it.onMediaItemTransition(null, reason) }
+        }
         fun firstFrame(audio: Boolean = true) {
             if (audio) {
                 val format = androidx.media3.common.Format.Builder().setSampleMimeType("audio/mp4a-latm").build()

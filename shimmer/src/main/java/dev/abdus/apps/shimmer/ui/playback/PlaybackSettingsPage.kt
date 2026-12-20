@@ -34,8 +34,7 @@ import dev.abdus.apps.shimmer.ui.theme.Spacing
 fun PlaybackSettingsPage(
     wallpaperTarget: WallpaperTarget,
     scrollState: ScrollState = rememberScrollState(),
-    onClearHistory: () -> Unit,
-    historyEnabled: Boolean = true,
+    contentPadding: androidx.compose.foundation.layout.PaddingValues = tabContentPadding(),
     viewModel: EffectsViewModel = wallpaperTargetViewModel(wallpaperTarget, ::EffectsViewModel),
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -57,14 +56,17 @@ fun PlaybackSettingsPage(
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         return
     }
-    Column(Modifier.fillMaxSize().verticalScroll(scrollState).padding(tabContentPadding()),
+    Column(Modifier.fillMaxSize().verticalScroll(scrollState).padding(contentPadding),
         verticalArrangement = Arrangement.spacedBy(Spacing.l)) {
         ScheduleCard(
+            wallpaperTarget = wallpaperTarget,
             intervalEnabled = uiState.intervalEnabled,
             onIntervalToggle = { viewModel.toggleInterval(it) },
             intervalLabel = uiState.intervalLabel,
             paused = uiState.schedulePaused,
             onPauseToggle = { viewModel.toggleSchedulePause(it) },
+            lockCycleEnabled = uiState.lockCycleEnabled,
+            onLockCycleToggle = viewModel::toggleLockCycle,
             clockLabel = if (uiState.intervalClock == dev.abdus.apps.shimmer.p4.IntervalClock.VISIBLE) "可见累计" else "自然时间",
             rulesLabel = uiState.scheduleRulesLabel,
             unlockEnabled = uiState.unlockEnabled,
@@ -76,9 +78,7 @@ fun PlaybackSettingsPage(
             onDateRulesClick = { showScheduleRules = true },
             onMoreScheduleClick = { showIntervalDialog = true },
         )
-        MediaSettingsCard()
-        Text("播放记录", style = MaterialTheme.typography.titleMedium)
-        OutlinedButton(onClick = onClearHistory, enabled = historyEnabled, modifier = Modifier.fillMaxWidth()) { Text("清空播放历史") }
+        MediaSettingsCard(wallpaperTarget)
 
     }
     if (showIntervalDialog) IntervalSettingsDialog(

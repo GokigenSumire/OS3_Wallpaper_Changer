@@ -13,12 +13,14 @@ class SmartFitTest {
     private val smart = P3Defaults(fitMode = FitMode.COVER, blurFill = true, smartFit = true)
 
     @Test
-    fun coverIsKeptWhileAtLeastHalfOfTheImageStaysVisible() {
-        assertEquals(FitMode.COVER, SmartFit.choose(3000, 4000, viewWidth, viewHeight))
+    fun coverOnlyKeepsNearMatchingRatiosAndCapsCroppingAtSixPercent() {
+        assertEquals(FitMode.FIT_HEIGHT, SmartFit.choose(3000, 4000, viewWidth, viewHeight))
         assertEquals(FitMode.COVER, SmartFit.choose(1080, 2400, viewWidth, viewHeight))
         assertEquals(FitMode.COVER, SmartFit.choose(viewWidth, viewHeight, viewWidth, viewHeight))
-        // Exactly half visible still counts as COVER.
-        assertEquals(FitMode.COVER, SmartFit.choose(1000, 1000, 1000, 2000))
+        assertEquals(FitMode.FIT_WIDTH, SmartFit.choose(1000, 1000, 1000, 2000))
+        assertEquals(FitMode.COVER, SmartFit.choose(940, 1000, 1000, 1000))
+        assertEquals(FitMode.FIT_HEIGHT, SmartFit.choose(939, 1000, 1000, 1000))
+        assertEquals(FitMode.CONTAIN, SmartFit.choose(0, 1000, 1000, 1000))
     }
 
     @Test
@@ -64,7 +66,7 @@ class SmartFitTest {
         assertTrue(panorama.fromDefault)
 
         val photo = TransformResolution.adaptFit(resolved, smart, 3000, 4000, viewWidth, viewHeight)
-        assertEquals(FitMode.COVER, photo.transform.fitMode)
+        assertEquals(FitMode.FIT_HEIGHT, photo.transform.fitMode)
     }
 
     @Test

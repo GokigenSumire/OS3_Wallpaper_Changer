@@ -19,7 +19,7 @@ import dev.abdus.apps.shimmer.ui.onboarding.GuideAnchor
 import dev.abdus.apps.shimmer.ui.onboarding.guideAnchor
 import dev.abdus.apps.shimmer.ui.theme.Spacing
 
-/** Wrapping groups accommodate the extra modes on narrow and large-font screens. */
+/** 固定四项主行与三组等宽双列，紧凑文字在大字体下保持完整单行。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlayOrderSection(selectedOrder: PlayOrder, onOrderSelected: (PlayOrder) -> Unit,
@@ -34,32 +34,31 @@ fun PlayOrderSection(selectedOrder: PlayOrder, onOrderSelected: (PlayOrder) -> U
                     style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.End,
                     maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 PlayOrderMode.entries.forEach { mode ->
-                    OrderChip(mode.label, controls.mode == mode, enabled) {
-                        onOrderSelected(controls.copy(mode = mode).order())
+                    OrderChip(mode.label, controls.mode == mode, enabled, Modifier.weight(1f)) {
+                        onOrderSelected(controls.selectMode(mode).order())
                     }
                 }
             }
             if (controls.mode == PlayOrderMode.TIME) {
-                Text("时间对象", style = MaterialTheme.typography.labelMedium)
-                FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OrderChip("图片", !controls.folders, enabled) { onOrderSelected(controls.copy(folders = false).order()) }
-                    OrderChip("文件夹", controls.folders, enabled) { onOrderSelected(controls.copy(folders = true).order()) }
+                Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OrderChip("图片", !controls.folders, enabled, Modifier.weight(1f)) { onOrderSelected(controls.copy(folders = false).order()) }
+                    OrderChip("文件夹", controls.folders, enabled, Modifier.weight(1f)) { onOrderSelected(controls.copy(folders = true).order()) }
                 }
-                FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OrderChip("创建时间", controls.creation, enabled) { onOrderSelected(controls.copy(creation = true).order()) }
-                    OrderChip("修改时间", !controls.creation, enabled) { onOrderSelected(controls.copy(creation = false).order()) }
+                Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OrderChip("修改时间", !controls.creation, enabled, Modifier.weight(1f)) { onOrderSelected(controls.copy(creation = false).order()) }
+                    OrderChip("创建时间", controls.creation, enabled, Modifier.weight(1f)) { onOrderSelected(controls.copy(creation = true).order()) }
                 }
             }
             if (controls.mode == PlayOrderMode.NAME || controls.mode == PlayOrderMode.TIME) {
-                FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val time = controls.mode == PlayOrderMode.TIME
-                    OrderChip(if (time) "升序 · 旧到新" else "升序", !controls.descending, enabled) {
-                        onOrderSelected(controls.copy(descending = false).order())
-                    }
-                    OrderChip(if (time) "降序 · 新到旧" else "降序", controls.descending, enabled) {
-                        onOrderSelected(controls.copy(descending = true).order())
+                Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (controls.mode == PlayOrderMode.TIME) {
+                        OrderChip("新到旧", controls.descending, enabled, Modifier.weight(1f)) { onOrderSelected(controls.copy(descending = true).order()) }
+                        OrderChip("旧到新", !controls.descending, enabled, Modifier.weight(1f)) { onOrderSelected(controls.copy(descending = false).order()) }
+                    } else {
+                        OrderChip("升序", !controls.descending, enabled, Modifier.weight(1f)) { onOrderSelected(controls.copy(descending = false).order()) }
+                        OrderChip("降序", controls.descending, enabled, Modifier.weight(1f)) { onOrderSelected(controls.copy(descending = true).order()) }
                     }
                 }
             }
@@ -74,7 +73,7 @@ fun PlayOrderSection(selectedOrder: PlayOrder, onOrderSelected: (PlayOrder) -> U
 }
 
 @Composable
-private fun OrderChip(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    FilterChip(selected = selected, onClick = onClick, enabled = enabled,
-        label = { Text(label) }, modifier = Modifier.heightIn(min = 48.dp).semantics { role = Role.RadioButton })
+private fun OrderChip(label: String, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    dev.abdus.apps.shimmer.ui.components.ChoicePill(label, selected, onClick, enabled = enabled, compact = true,
+        modifier = modifier.heightIn(min = 48.dp).semantics { role = Role.RadioButton })
 }

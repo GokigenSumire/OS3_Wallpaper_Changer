@@ -1,13 +1,23 @@
 package dev.abdus.apps.shimmer.ui.gallery.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.PauseCircleOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,10 +37,13 @@ import dev.abdus.apps.shimmer.ui.gallery.SourceType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import dev.abdus.apps.shimmer.ui.theme.Spacing
+import dev.abdus.apps.shimmer.ui.effects.GlassEffectDefaults
 
 /** 来源总开关、媒体类别与内容分层；次要操作收纳到菜单。 */
 @Composable
@@ -51,7 +64,9 @@ fun SourceCard(
 ) {
     var menu by remember { mutableStateOf(false) }
     var showDetails by remember { mutableStateOf(false) }
-    BlurredCard(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+    val glass = GlassEffectDefaults.cardContainerColor()
+    BlurredCard(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+        containerColor = glass.copy(alpha = glass.alpha * (0.75f + glass.alpha * 0.25f))) {
         Column(Modifier.fillMaxWidth().padding(Spacing.m), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -70,29 +85,22 @@ fun SourceCard(
                     Text("${source.kindLabel}  ${source.imageCount} 项" + if (source.isEnabled) "" else "  已停用",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(checked = source.isEnabled, enabled = !busy, onCheckedChange = { onToggleEnabled() },
-                    modifier = Modifier.semantics { contentDescription = "${source.name}来源开关" })
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "来源操作") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("重新扫描") }, enabled = !busy,
+                        DropdownMenuItem(text = { Text("重新扫描", Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }, enabled = !busy,
                             onClick = { menu = false; onRescan() })
-                        DropdownMenuItem(text = { Text("更换预览图") }, enabled = !busy,
+                        DropdownMenuItem(text = { Text("更换预览图", Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }, enabled = !busy,
                             onClick = { menu = false; onChangePreview() })
-                        DropdownMenuItem(text = { Text("位置与说明") }, onClick = { menu = false; showDetails = true })
+                        DropdownMenuItem(text = { Text("来源位置", Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }, onClick = { menu = false; showDetails = true })
                         HorizontalDivider()
-                        DropdownMenuItem(text = { Text("移除来源", color = MaterialTheme.colorScheme.error) }, enabled = !busy,
+                        DropdownMenuItem(text = { Text("移除来源", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.error) }, enabled = !busy,
                             onClick = { menu = false; onDelete() })
                     }
                 }
             }
+            SourceControlBar(source, busy, onToggleEnabled, onSetMediaEnabled)
             if (source.type == SourceType.FOLDER || source.type == SourceType.MULTI_IMAGES) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SourceMediaSwitch("图片", source.imageMediaCount, source.imagesEnabled, !busy,
-                        Modifier.weight(1f)) { onSetMediaEnabled(false, it) }
-                    SourceMediaSwitch("视频", source.videoMediaCount, source.videosEnabled, !busy,
-                        Modifier.weight(1f)) { onSetMediaEnabled(true, it) }
-                }
                 if (source.unknownMediaCount > 0) Text("${source.unknownMediaCount} 项类型待确认，请重新扫描",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -111,11 +119,83 @@ fun SourceCard(
             }
         }
     }
-    if (showDetails) AlertDialog(onDismissRequest = { showDetails = false }, title = { Text("来源信息") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            androidx.compose.foundation.text.selection.SelectionContainer { Text(source.location) }
-            if (source.type != SourceType.SINGLE_IMAGE) Text("动态照片归图片。分类从下次换图生效；关闭分类保留原内容和单项设置。")
-        } }, confirmButton = { TextButton(onClick = { showDetails = false }) { Text("关闭") } })
+    if (showDetails) AlertDialog(onDismissRequest = { showDetails = false }, title = { Text("来源位置") },
+        text = { androidx.compose.foundation.text.selection.SelectionContainer { Text(source.location) } },
+        confirmButton = { TextButton(onClick = { showDetails = false }) { Text("关闭") } })
+}
+
+/** 总开关独占一行；分类使用完整宽度，避免名称被压成一个字。 */
+@Composable
+private fun SourceControlBar(
+    source: SourceItem,
+    busy: Boolean,
+    onToggleEnabled: () -> Unit,
+    onSetMediaEnabled: (Boolean, Boolean) -> Unit,
+) {
+    val hasMediaControls = source.type == SourceType.FOLDER || source.type == SourceType.MULTI_IMAGES
+    Surface(
+        modifier = Modifier.fillMaxWidth().background(
+            Brush.verticalGradient(listOf(Color(0xFFDCEAF9).copy(alpha = 0.12f), Color.Transparent)),
+            MaterialTheme.shapes.medium),
+        shape = MaterialTheme.shapes.medium,
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+    ) {
+        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SourcePlaybackSwitch(source, busy, Modifier.fillMaxWidth(), onToggleEnabled)
+            if (hasMediaControls) SourceMediaControls(source, busy, Modifier.fillMaxWidth(), onSetMediaEnabled)
+        }
+    }
+}
+
+@Composable
+private fun SourcePlaybackSwitch(source: SourceItem, busy: Boolean, modifier: Modifier, onToggle: () -> Unit) {
+    Row(
+        modifier = modifier.clip(MaterialTheme.shapes.small)
+            .toggleable(value = source.isEnabled, enabled = !busy, role = Role.Switch,
+                onValueChange = { onToggle() })
+            .semantics(mergeDescendants = true) {
+                contentDescription = "${source.name}来源开关"
+                stateDescription = if (source.isEnabled) "已启用" else "已停用"
+            }
+            .heightIn(min = 48.dp).padding(start = 8.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text("启用来源", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+        Switch(checked = source.isEnabled, enabled = !busy, onCheckedChange = null,
+            colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF80C7F6),
+                checkedThumbColor = Color.White, checkedIconColor = Color(0xFF2C6289),
+                checkedBorderColor = Color(0xFF53ACE5), uncheckedTrackColor = Color.Transparent,
+                uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant),
+            thumbContent = if (source.isEnabled) {
+                { Icon(Icons.Default.Check, null, Modifier.size(16.dp)) }
+            } else null)
+    }
+}
+
+@Composable
+private fun SourceMediaControls(source: SourceItem, busy: Boolean, modifier: Modifier,
+                                onSetMediaEnabled: (Boolean, Boolean) -> Unit) {
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(modifier) {
+        if (maxWidth >= 280.dp && fontScale <= 1.3f) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SourceMediaSwitch("图片", source.imageMediaCount, source.imagesEnabled, !busy,
+                    Modifier.weight(1f)) { onSetMediaEnabled(false, it) }
+                SourceMediaSwitch("视频", source.videoMediaCount, source.videosEnabled, !busy,
+                    Modifier.weight(1f)) { onSetMediaEnabled(true, it) }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SourceMediaSwitch("图片", source.imageMediaCount, source.imagesEnabled, !busy,
+                    Modifier.fillMaxWidth()) { onSetMediaEnabled(false, it) }
+                SourceMediaSwitch("视频", source.videoMediaCount, source.videosEnabled, !busy,
+                    Modifier.fillMaxWidth()) { onSetMediaEnabled(true, it) }
+            }
+        }
+    }
 }
 
 @Composable
@@ -202,17 +282,47 @@ private fun DirectoryRowItem(
 @Composable
 private fun SourceMediaSwitch(label: String, count: Int, checked: Boolean, enabled: Boolean,
                               modifier: Modifier, onChanged: (Boolean) -> Unit) {
-    FilterChip(
-        selected = checked, enabled = enabled, onClick = { onChanged(!checked) },
-        modifier = modifier.heightIn(min = 48.dp).semantics {
+    val accent = if (label == "视频") Color(0xFFE0D7F7) else Color(0xFFBFE9DF)
+    val tint by animateColorAsState(
+        targetValue = accent.copy(alpha = if (checked) 0.13f else 0.015f),
+        animationSpec = tween(180), label = "gallery-media-tint")
+    val outline by animateColorAsState(
+        targetValue = if (checked) accent.copy(alpha = if (enabled) 0.85f else 0.4f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        animationSpec = tween(180), label = "gallery-media-outline")
+    val shape = RoundedCornerShape(14.dp)
+    Surface(
+        modifier = modifier.clip(shape)
+            .background(Brush.verticalGradient(listOf(tint, tint.copy(alpha = tint.alpha * 0.35f))), shape)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch,
+                onValueChange = { onChanged(!checked) })
+            .semantics(mergeDescendants = true) {
             contentDescription = "$label $count 项类型开关"
-            stateDescription = if (checked) "已开启" else "已关闭"
+            stateDescription = if (checked) "已启用" else "已停用"
         },
-        label = { Text("$label $count", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingIcon = if (checked) { { Icon(Icons.Default.Check, null, Modifier.size(16.dp)) } } else null,
-        colors = FilterChipDefaults.filterChipColors(containerColor = Color.Transparent,
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)),
-    )
+        shape = shape,
+        border = BorderStroke(1.dp, outline),
+        color = Color.Transparent,
+    ) {
+            Column(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(if (label == "视频") Icons.Default.Videocam else Icons.Default.Image,
+                        null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(label, style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1, softWrap = false)
+                    Text("$count 项", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1, softWrap = false, textAlign = TextAlign.End, overflow = TextOverflow.Ellipsis)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(if (checked) Icons.Default.CheckCircle else Icons.Default.PauseCircleOutline,
+                        null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (checked) "已启用" else "已停用", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+            }
+    }
 }
 
 @Composable

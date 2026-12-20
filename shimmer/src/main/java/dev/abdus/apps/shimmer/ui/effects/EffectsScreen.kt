@@ -68,8 +68,11 @@ fun EffectsScreen(
             ) {
                 // 全局默认设置
                 GlobalSettingsCard(
+                    wallpaperTarget = wallpaperTarget,
                     selectedFitMode = uiState.selectedFitMode,
                     onFitModeSelected = { viewModel.setFitMode(it) },
+                    movingFitMode = uiState.selectedMovingFitMode,
+                    onMovingFitModeSelected = { viewModel.setFitMode(it, true) },
                     blurFillEnabled = uiState.blurFillEnabled,
                     onBlurFillToggle = { viewModel.toggleBlurFill(it) },
                     inheritPreviousEnabled = uiState.inheritPreviousEnabled,
@@ -78,6 +81,7 @@ fun EffectsScreen(
 
                 // 过渡效果设置
                 TransitionSettingsCard(
+                    wallpaperTarget = wallpaperTarget,
                     selectedEffect = uiState.selectedTransition,
                     onEffectSelected = { viewModel.setTransitionEffect(it) },
                     duration = uiState.transitionDuration,
@@ -126,7 +130,7 @@ fun EffectsScreen(
  * 适配方式；智能按图片比例自动选择，对应 P3 的 SMART 标记
  */
 enum class FitMode(val displayName: String) {
-    SMART("智能（按图片比例自动选择）"),
+    SMART("智能"),
     FILL("铺满"),
     FIT_WIDTH("适宽"),
     FIT_HEIGHT("适高"),

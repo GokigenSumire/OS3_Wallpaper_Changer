@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -89,10 +90,13 @@ fun MainNavigation(
     val targetAlpha = remember { Animatable(1f) }
     val requests = remember { TargetTransitionRequests(requestedTarget) }
     val targetTicket = requests.select(requestedTarget)
-    val targetProgress by animateFloatAsState(requestedTarget.ordinal.toFloat(),
+    val targetProgress = animateFloatAsState(requestedTarget.ordinal.toFloat(),
         animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
         label = "navigation-target-pill")
-    val targetBlocked = requestedTarget != wallpaperTarget || targetAlpha.isRunning || targetAlpha.value < 1f
+    val targetBlocked by remember(requestedTarget, wallpaperTarget) {
+        derivedStateOf { requestedTarget != wallpaperTarget || targetAlpha.isRunning || targetAlpha.value < 1f }
+    }
+    val targetAlphaState = remember { targetAlpha.asState() }
     LaunchedEffect(targetTicket) {
         if (requestedTarget != WallpaperTargetUi.restoreTarget(displayedTargetName)) {
             targetAlpha.animateTo(0f, tween(90))
@@ -129,7 +133,7 @@ fun MainNavigation(
             guide?.targetSelected(it.name)
         },
         LocalWallpaperPillProgress provides targetProgress,
-        LocalTargetContentTransition provides TargetContentTransition(targetAlpha.value, targetBlocked),
+        LocalTargetContentTransition provides TargetContentTransition(blocked = targetBlocked, animatedAlpha = targetAlphaState),
     ) {
     Box(modifier.fillMaxSize()) {
         Crossfade(targetState = backdropFrame, animationSpec = tween(240), label = "target-backdrop") {

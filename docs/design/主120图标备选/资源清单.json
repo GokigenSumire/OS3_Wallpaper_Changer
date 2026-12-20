@@ -1,0 +1,290 @@
+{
+  "status": "PASS",
+  "options": [
+    {
+      "key": "A",
+      "name": "晴空折页",
+      "xmlFiles": 5,
+      "vectorParse": "PASS",
+      "androidCompile": "PASS",
+      "androidLink": "PASS",
+      "previewSha256": "38F63FC2CB918AA2A861A0664A5F803C44DA3169745F5E811903E65DA6D1A29E"
+    },
+    {
+      "key": "B",
+      "name": "极光丝带",
+      "xmlFiles": 5,
+      "vectorParse": "PASS",
+      "androidCompile": "PASS",
+      "androidLink": "PASS",
+      "previewSha256": "39E1E3E6A7492D5E85481A72E80A87F1C1DAA77EFB4CBC149457014A4477ECB9"
+    },
+    {
+      "key": "C",
+      "name": "云间日出",
+      "xmlFiles": 5,
+      "vectorParse": "PASS",
+      "androidCompile": "PASS",
+      "androidLink": "PASS",
+      "previewSha256": "ECE4ACCE88694215C2845B52788BA6CC45A4BB4E6C598F22C8B1EBF85A8779BA"
+    },
+    {
+      "key": "D",
+      "name": "叠影画廊",
+      "xmlFiles": 5,
+      "vectorParse": "PASS",
+      "androidCompile": "PASS",
+      "androidLink": "PASS",
+      "previewSha256": "AE099439798181835E0B76D86F75B3A0F9C6BEB15C6E2B75FDB8737069AB4B8C"
+    },
+    {
+      "key": "E",
+      "name": "紫光风车",
+      "xmlFiles": 5,
+      "vectorParse": "PASS",
+      "androidCompile": "PASS",
+      "androidLink": "PASS",
+      "previewSha256": "4AA26F8F2FF6C367E0146009A12BD4D190C5C41952533AE1DE72E152899DE547"
+    },
+    {
+      "key": "F",
+      "name": "流光视窗",
+      "xmlFiles": 5,
+      "vectorParse": "PASS",
+      "androidCompile": "PASS",
+      "androidLink": "PASS",
+      "previewSha256": "539C3B02C28BDA7B2AC1974F16D5122C463114971680D639623E06455B4C29DF"
+    }
+  ],
+  "files": [
+    {
+      "path": "A-晴空折页/res/drawable/icon_a_background.xml",
+      "bytes": 543,
+      "sha256": "241967916A597B10280A2CA6692B13B5EA1FE731E3E13491D9EA55A9164B391F"
+    },
+    {
+      "path": "A-晴空折页/res/drawable/icon_a_foreground.xml",
+      "bytes": 1640,
+      "sha256": "6484A0A1F8D09AAF3E11E7AD139E3143C8114EF59733E0A7ABCCFC6689BDE652"
+    },
+    {
+      "path": "A-晴空折页/res/drawable/icon_a_monochrome.xml",
+      "bytes": 784,
+      "sha256": "76E7123038D4179C8F02EAF66B6F729A85292C85A8F47610DE524B44A031CDEE"
+    },
+    {
+      "path": "A-晴空折页/res/mipmap-anydpi-v26/ic_launcher.xml",
+      "bytes": 212,
+      "sha256": "4747A682875B003B3FBCF6542113C919889732B26C7770B44967606B944FAF22"
+    },
+    {
+      "path": "A-晴空折页/res/mipmap-anydpi-v33/ic_launcher.xml",
+      "bytes": 272,
+      "sha256": "B3FCDB008322EDA980C92B07015E02910FD94672FCCA15EB99DFF922AEB35E0C"
+    },
+    {
+      "path": "A-晴空折页/图标.svg",
+      "bytes": 1400,
+      "sha256": "B491A1C90DA9926DF6875E8334F4FCA437E50B2EFDCAEBFE3A202C5537B880C8"
+    },
+    {
+      "path": "A-晴空折页/预览.png",
+      "bytes": 33691,
+      "sha256": "38F63FC2CB918AA2A861A0664A5F803C44DA3169745F5E811903E65DA6D1A29E"
+    },
+    {
+      "path": "B-极光丝带/res/drawable/icon_b_background.xml",
+      "bytes": 543,
+      "sha256": "585E6A803487B3EB2C2100CAB75B8E862130149BE890F49215B91782D13FDB50"
+    },
+    {
+      "path": "B-极光丝带/res/drawable/icon_b_foreground.xml",
+      "bytes": 1290,
+      "sha256": "A5225A3EF709627DFAF693BEF35E0042BCD268A53C97A7097BFC4120C4918BD7"
+    },
+    {
+      "path": "B-极光丝带/res/drawable/icon_b_monochrome.xml",
+      "bytes": 703,
+      "sha256": "DD22E53A10343B678359B9326FA2FC79E9746C962610ADE564E3BAD759937DB9"
+    },
+    {
+      "path": "B-极光丝带/res/mipmap-anydpi-v26/ic_launcher.xml",
+      "bytes": 212,
+      "sha256": "4E267A92D3CA86B3A2B301F265B58B51ECA939375C88D672C5F84794DC5B2629"
+    },
+    {
+      "path": "B-极光丝带/res/mipmap-anydpi-v33/ic_launcher.xml",
+      "bytes": 272,
+      "sha256": "53843A290CB83D5A39BC53FA991B2DA3CCFD62D97874E5BA9055A56A0426DA72"
+    },
+    {
+      "path": "B-极光丝带/图标.svg",
+      "bytes": 1236,
+      "sha256": "0908D55F977752F4221CCDBC9D156B92582B84CA061D5EF9235E4B7EC8E98527"
+    },
+    {
+      "path": "B-极光丝带/预览.png",
+      "bytes": 39689,
+      "sha256": "39E1E3E6A7492D5E85481A72E80A87F1C1DAA77EFB4CBC149457014A4477ECB9"
+    },
+    {
+      "path": "C-云间日出/res/drawable/icon_c_background.xml",
+      "bytes": 543,
+      "sha256": "F49573EBE307728DA696CD6898CD67028C48A60562928CB7AF021D827DAF4BA8"
+    },
+    {
+      "path": "C-云间日出/res/drawable/icon_c_foreground.xml",
+      "bytes": 1540,
+      "sha256": "D0025A95C256A970E1EBC782538CEF1FADC39BD6E93366C0466C6B436B24AD17"
+    },
+    {
+      "path": "C-云间日出/res/drawable/icon_c_monochrome.xml",
+      "bytes": 778,
+      "sha256": "17C304C1206EB7D5912906635962F771A6C79C896CA3AE8AF760DF3F04E31944"
+    },
+    {
+      "path": "C-云间日出/res/mipmap-anydpi-v26/ic_launcher.xml",
+      "bytes": 212,
+      "sha256": "9957DBDA54D98D7476DE69C97F234BEFC99388A1252309FD7BAFCCB7119F2CA7"
+    },
+    {
+      "path": "C-云间日出/res/mipmap-anydpi-v33/ic_launcher.xml",
+      "bytes": 272,
+      "sha256": "A0AD683AE9257A6BB17B352DC5ABB4BB56511D052C19BEDA624FC9CD89063175"
+    },
+    {
+      "path": "C-云间日出/图标.svg",
+      "bytes": 1405,
+      "sha256": "48B2177A9118C82E91F719F9BDCE265342AF50FCB5BC44D2FE748A3828C3DD7F"
+    },
+    {
+      "path": "C-云间日出/预览.png",
+      "bytes": 25753,
+      "sha256": "ECE4ACCE88694215C2845B52788BA6CC45A4BB4E6C598F22C8B1EBF85A8779BA"
+    },
+    {
+      "path": "D-叠影画廊/res/drawable/icon_d_background.xml",
+      "bytes": 543,
+      "sha256": "B73FC735DC602A83847AB5ACCC46E2E4B0580655C8B37367216377A4C48EBC7A"
+    },
+    {
+      "path": "D-叠影画廊/res/drawable/icon_d_foreground.xml",
+      "bytes": 1867,
+      "sha256": "52922309BEB8CD5D0406E5BA42CE84A122E728CBCB8899CD721064A3F4778E22"
+    },
+    {
+      "path": "D-叠影画廊/res/drawable/icon_d_monochrome.xml",
+      "bytes": 649,
+      "sha256": "4D243F206551359EE46D3EB2B01F6DCE70BCA109259EAB8EB590D9923AC0E115"
+    },
+    {
+      "path": "D-叠影画廊/res/mipmap-anydpi-v26/ic_launcher.xml",
+      "bytes": 212,
+      "sha256": "EC44E2463C9F371D554FB9F3BDF88CE33AFC846665427C62E2DEC651670A2A0A"
+    },
+    {
+      "path": "D-叠影画廊/res/mipmap-anydpi-v33/ic_launcher.xml",
+      "bytes": 272,
+      "sha256": "9EA32E84E33EC78A255106FF5E62C5E0D3B299B503649187A001F44620B04F0B"
+    },
+    {
+      "path": "D-叠影画廊/图标.svg",
+      "bytes": 1565,
+      "sha256": "23914AA554EA53ABA244B40BEFAA3F33259C1A05DF829BD64A84B22F5DA9E127"
+    },
+    {
+      "path": "D-叠影画廊/预览.png",
+      "bytes": 30727,
+      "sha256": "AE099439798181835E0B76D86F75B3A0F9C6BEB15C6E2B75FDB8737069AB4B8C"
+    },
+    {
+      "path": "E-紫光风车/res/drawable/icon_e_background.xml",
+      "bytes": 543,
+      "sha256": "145B003EE74217350DA2C551A9C976FB948AA3F9268D9C121F339D7AF6C5BE2E"
+    },
+    {
+      "path": "E-紫光风车/res/drawable/icon_e_foreground.xml",
+      "bytes": 1971,
+      "sha256": "83A151A7D35D46F278F1094EA2DAE06E6234095BDC25046B372F8FE00870FED4"
+    },
+    {
+      "path": "E-紫光风车/res/drawable/icon_e_monochrome.xml",
+      "bytes": 911,
+      "sha256": "DF6A6893BBC830ACFFB3120347162A0D12216A53C31D2839AABC6E3D9A0F7DA4"
+    },
+    {
+      "path": "E-紫光风车/res/mipmap-anydpi-v26/ic_launcher.xml",
+      "bytes": 212,
+      "sha256": "261732954FE986852E02C0FCEE3ABDDA15EC43BDFB4027AA00CBE44B3C76563C"
+    },
+    {
+      "path": "E-紫光风车/res/mipmap-anydpi-v33/ic_launcher.xml",
+      "bytes": 272,
+      "sha256": "3F78E64C32613FA47825D326B0977E2A6DFD11EF033F68A47A8C365689139A55"
+    },
+    {
+      "path": "E-紫光风车/图标.svg",
+      "bytes": 1693,
+      "sha256": "D246E2C6093517AD7512E6555CE5F42F20968BCF92E0A0613F391B003155AECA"
+    },
+    {
+      "path": "E-紫光风车/预览.png",
+      "bytes": 34287,
+      "sha256": "4AA26F8F2FF6C367E0146009A12BD4D190C5C41952533AE1DE72E152899DE547"
+    },
+    {
+      "path": "F-流光视窗/res/drawable/icon_f_background.xml",
+      "bytes": 543,
+      "sha256": "2B6020C6EF06A1A63473C02C247565504B168758CEE3B2B8470B517D47B90A4D"
+    },
+    {
+      "path": "F-流光视窗/res/drawable/icon_f_foreground.xml",
+      "bytes": 1888,
+      "sha256": "9C239AC8593D493700BB9849D5518C0FB7566D7710B008E31F240DF691FAD597"
+    },
+    {
+      "path": "F-流光视窗/res/drawable/icon_f_monochrome.xml",
+      "bytes": 680,
+      "sha256": "75DBF42A35A616EE82C0E0FED1614905C264C2DCAC53F9C3327783353B771B28"
+    },
+    {
+      "path": "F-流光视窗/res/mipmap-anydpi-v26/ic_launcher.xml",
+      "bytes": 212,
+      "sha256": "241EE221FE04AD3089CE54321A9F77602CA24C4AC6BC71C9E5373F343C25D5C0"
+    },
+    {
+      "path": "F-流光视窗/res/mipmap-anydpi-v33/ic_launcher.xml",
+      "bytes": 272,
+      "sha256": "0CB07B841232B416E43EB7915BF076E40835C9ED8FDEA026DAEBF3FFBDD9A522"
+    },
+    {
+      "path": "F-流光视窗/图标.svg",
+      "bytes": 1629,
+      "sha256": "9D19DBE3E820DF2729B943126DDFF906E09F2F60DCB2127188DE01F1A81C4ABE"
+    },
+    {
+      "path": "F-流光视窗/预览.png",
+      "bytes": 50850,
+      "sha256": "539C3B02C28BDA7B2AC1974F16D5122C463114971680D639623E06455B4C29DF"
+    },
+    {
+      "path": "六款图标对照.png",
+      "bytes": 182295,
+      "sha256": "EB1970C6EA3F7F9A54B33620D0898E8265C59595A427AA4112325CDEB2D1D527"
+    },
+    {
+      "path": "图标定义.json",
+      "bytes": 9241,
+      "sha256": "AB1B1A5962B5000BF17EB65D3319E7EE2C46379A08B56D0A98909666CFBAE0E7"
+    },
+    {
+      "path": "说明.md",
+      "bytes": 691,
+      "sha256": "053003C4742CC9985C3CE116FBB36517A0BD2EE831C4CE93DDC4818B5F970FA0"
+    }
+  ],
+  "sourceOnly": true,
+  "currentApkIconUnchanged": true,
+  "preview": "CODE_RENDERED_NOT_DEVICE_SCREENSHOT",
+  "device": "NOT_RUN"
+}

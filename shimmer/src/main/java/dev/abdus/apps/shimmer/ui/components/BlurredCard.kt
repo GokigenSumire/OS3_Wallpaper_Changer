@@ -6,6 +6,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import dev.abdus.apps.shimmer.ui.animation.liquidResize
 import dev.abdus.apps.shimmer.ui.effects.GlassEffectDefaults
@@ -20,9 +21,9 @@ import dev.abdus.apps.shimmer.ui.effects.GlassEffectDefaults
 fun BlurredCard(
     modifier: Modifier = Modifier,
     shape: Shape = CardDefaults.shape,
+    containerColor: Color = GlassEffectDefaults.cardContainerColor(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val containerColor = GlassEffectDefaults.cardContainerColor()
     Card(
         modifier = modifier.liquidResize(),
         shape = shape,

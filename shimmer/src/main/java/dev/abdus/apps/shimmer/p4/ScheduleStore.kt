@@ -17,6 +17,9 @@ class ScheduleStore(context: Context, val target: WallpaperTarget = WallpaperTar
     private val preferences = context.applicationContext.getSharedPreferences(nameFor(target), Context.MODE_PRIVATE)
 
     fun loadSettings(): ScheduleSettings = read(KEY_SETTINGS, ScheduleSettings.serializer()) ?: ScheduleSettings()
+    fun loadRuntimeSettings(): ScheduleSettings = loadSettings().let {
+        it.copy(lockCycleEnabled = it.lockCycleActive, onLock = true, onScreenOff = true, onUnlock = true)
+    }
 
     fun saveSettings(settings: ScheduleSettings) {
         synchronized(lock) { preferences.edit().putString(KEY_SETTINGS, json.encodeToString(settings)).apply() }

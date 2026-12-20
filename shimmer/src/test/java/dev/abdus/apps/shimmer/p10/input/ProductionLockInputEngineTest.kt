@@ -29,6 +29,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -367,7 +368,29 @@ class ProductionLockInputEngineTest {
         assertEquals("BUSY_EDIT", target.state().reason)
     }
 
-    @Test fun deferredNativeNavigationKeepsItsAuthorityAndCannotReplayAfterRevocation() {
+    @Test fun lockCycleSwitchPreemptsHeldMediaWithoutWaitingForItsLoopOrCompletion() {
+        val clip=dev.abdus.apps.shimmer.media.MediaClip(A,dev.abdus.apps.shimmer.media.MediaKind.VIDEO)
+        set(engine,"cachedImageSet",initial.copy(mediaClip=clip))
+        set(engine,"currentMediaState",dev.abdus.apps.shimmer.media.MediaFrameState.VIDEO)
+        dev.abdus.apps.shimmer.media.MediaPreferences.setAdvanceOnEnd(context,clip.kind,WallpaperTarget.LOCK,true)
+        engine.onScheduledSwitch(dev.abdus.apps.shimmer.p4.ScheduleDispatch(1,setOf(dev.abdus.apps.shimmer.p4.ScheduleReason.INTERVAL)))
+        val arbitration=field<dev.abdus.apps.shimmer.media.MediaSchedulePriority>(engine,"mediaSchedulePriority")
+        assertTrue(arbitration.hasHeld);assertNull(field<Job?>(engine,"imageCycleJob"))
+        engine.onScheduledSwitch(dev.abdus.apps.shimmer.p4.ScheduleDispatch(2,setOf(dev.abdus.apps.shimmer.p4.ScheduleReason.LOCK)))
+        assertFalse(arbitration.hasHeld);assertTrue(field<Job>(engine,"imageCycleJob").isActive)
+        assertNull(field<Any?>(engine,"pendingPlaybackDirection"))
+        assertEquals(A,store.load()!!.currentId) // Admission is proven here; no GL presentation is fabricated.
+    }
+
+    @Test fun lockCycleSwitchCannotCancelAnInProgressManualNavigation() {
+        val manual=scope.launch { kotlinx.coroutines.awaitCancellation() }
+        set(engine,"imageCycleJob",manual);set(engine,"activePlaybackIsManual",true)
+        engine.onScheduledSwitch(dev.abdus.apps.shimmer.p4.ScheduleDispatch(1,setOf(dev.abdus.apps.shimmer.p4.ScheduleReason.UNLOCK)))
+        assertSame(manual,field<Job?>(engine,"imageCycleJob"));assertTrue(manual.isActive)
+        assertEquals(A,store.load()!!.currentId)
+    }
+
+    @Test fun manualNativeNavigationBypassesTransitionAndCannotReplayAfterCancellation() {
         val renderer = ShimmerRenderer(object : ShimmerRenderer.Callbacks {
             override fun requestRender() = Unit
             override fun onRendererReady() = Unit
@@ -379,9 +402,12 @@ class ProductionLockInputEngineTest {
         animation.imageTransitionAnimator.start(0f, 1f)
         val results = mutableListOf<String>()
         target.command(LockProtocol.NEXT, target.state().ticket, "deferred-authority") { results.add(it.status) }
-        assertSame(field<Any?>(engine, "nativeLockRequest"), field<Any?>(engine, "pendingNativeLockRequest"))
+        assertNotNull(field<Any?>(engine, "nativeLockRequest"))
+        assertNull(field<Any?>(engine, "pendingNativeLockRequest"))
+        assertTrue(field<Job>(engine, "imageCycleJob").isActive)
         assertTrue(results.isEmpty())
         requestAuthorized.set(false)
+        target.cancel("deferred-authority")
         animation.imageTransitionAnimator.reset()
         engine.onReadyForNextImage()
         dispatcher.drain()
@@ -392,7 +418,7 @@ class ProductionLockInputEngineTest {
         assertEquals("HOME", home.load()!!.currentId)
     }
 
-    @Test fun transitionEndReplaysTheExactNativeRequestInsteadOfAnOrdinaryGesture() {
+    @Test fun transitionEndDoesNotDuplicateAlreadyStartedNativeNavigation() {
         val renderer = ShimmerRenderer(object : ShimmerRenderer.Callbacks {
             override fun requestRender() = Unit
             override fun onRendererReady() = Unit
@@ -405,11 +431,14 @@ class ProductionLockInputEngineTest {
         val results = mutableListOf<String>()
         target.command(LockProtocol.PREVIOUS, target.state().ticket, "same-native-request") { results.add(it.status) }
         val request = field<Any>(engine, "nativeLockRequest")
-        assertSame(request, field<Any?>(engine, "pendingNativeLockRequest"))
+        assertNull(field<Any?>(engine, "pendingNativeLockRequest"))
+        val generation = field<Long>(request, "generation")
+        assertTrue(generation >= 0L)
         animation.imageTransitionAnimator.reset()
         engine.onReadyForNextImage()
         dispatcher.runOne()
         assertSame(request, field<Any?>(engine, "nativeLockRequest"))
+        assertEquals(generation, field<Long>(request, "generation"))
         assertNull(field<Any?>(engine, "pendingNativeLockRequest"))
         assertTrue(field<Long>(request, "generation") >= 0L)
         assertTrue(results.isEmpty()) // callback belongs to actual presentation, not the replay edge.

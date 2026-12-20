@@ -54,7 +54,7 @@ fun AboutVersionCard(onAbout: () -> Unit, updates: ReleaseUpdateViewModel = view
     BlurredCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(painterResource(R.drawable.shimmer), null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.primary)
+                dev.abdus.apps.shimmer.ui.components.ApplicationIcon()
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium)
                     Text("${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）",

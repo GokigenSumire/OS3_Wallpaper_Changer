@@ -34,6 +34,7 @@ import kotlinx.coroutines.withContext
 class GalleryViewModel @JvmOverloads constructor(
     application: Application,
     val wallpaperTarget: WallpaperTarget = WallpaperTarget.HOME,
+    private val cardOrderStore: GalleryCardOrderStore = GalleryCardOrderStore(application, wallpaperTarget),
 ) : AndroidViewModel(application) {
 
     private val database = ShimmerDatabase.getInstance(application, wallpaperTarget)
@@ -46,6 +47,9 @@ class GalleryViewModel @JvmOverloads constructor(
 
     private var loadJob: Job? = null
     private var importJob: Job? = null
+    private var previewJob: Job? = null
+    private var savedCardOrder: List<String> = emptyList()
+    private val automaticPreviews = HashMap<String, String?>()
 
     // 以下只在主线程读写：子目录树（只含相对路径）、停用记录和已展开的层级，均按来源 ID 保存
     private val directoryTrees = HashMap<String, DirectoryTreeNode<String>>()
@@ -85,10 +89,16 @@ class GalleryViewModel @JvmOverloads constructor(
     }
 
     /** (Re)starts observing the sources; the screen calls this on every resume. */
-    fun refresh() {
+    fun refresh(force: Boolean = false) {
+        // 切域返回时沿用现有Room观察者和已构建目录树；只刷新轻量的外部预览偏好。
+        if (!force && loadJob?.isActive == true) {
+            refreshPreviews()
+            return
+        }
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             try {
+                if (!_uiState.value.isSavingCardOrder) savedCardOrder = withContext(Dispatchers.IO) { cardOrderStore.load() }
                 repository.sources.collect { entities ->
                     // 自选预览一次读出；偏好文件首次读取会碰磁盘，不放在主线程
                     val overrides = withContext(Dispatchers.IO) { previewOverrides.all() }
@@ -113,34 +123,37 @@ class GalleryViewModel @JvmOverloads constructor(
                             directoryExclusions.remove(entity.id)
                         }
                         if (entity.kind == P1SourceKind.MULTIPLE_DOCUMENTS.name) {
-                            batchImages[entity.id] = images.map { image ->
+                            batchImages[entity.id] = withContext(Dispatchers.Default) { images.map { image ->
                                 GalleryBatchImage(image.uri, image.displayName.ifBlank { image.relativePath })
-                            }
+                            } }
                         } else {
                             batchImages.remove(entity.id)
                             batchViews.remove(entity.id)
                         }
+                        val counts = withContext(Dispatchers.Default) {
+                            intArrayOf(images.count { it.mediaType == dev.abdus.apps.shimmer.p1.P1MediaTypes.IMAGE },
+                                images.count { it.mediaType == dev.abdus.apps.shimmer.p1.P1MediaTypes.VIDEO },
+                                images.count { it.mediaType == dev.abdus.apps.shimmer.p1.P1MediaTypes.UNKNOWN })
+                        }
+                        automaticPreviews[entity.id] = images.takeIf { it.isNotEmpty() }?.let { chooseSourcePreview(entity.kind, it).uri }
                         val item = SourceItem(
                             id = entity.id,
                             kind = entity.kind,
-                            name = GallerySourceSummary.title(entity.kind, entity.rootUri),
-                            kindLabel = GallerySourceSummary.kindLabel(entity.kind),
+                            name = if (entity.id.startsWith("collage:")) images.firstOrNull()?.displayName ?: "组合画面" else GallerySourceSummary.title(entity.kind, entity.rootUri),
+                            kindLabel = if (entity.id.startsWith("collage:")) "组合画面" else GallerySourceSummary.kindLabel(entity.kind),
                             location = GallerySourceSummary.location(entity.rootUri),
                             type = GallerySourceSummary.type(entity.kind),
                             imageCount = images.size,
                             isEnabled = entity.enabled,
                             imagesEnabled = entity.imagesEnabled,
                             videosEnabled = entity.videosEnabled,
-                            imageMediaCount = images.count { it.mediaType == dev.abdus.apps.shimmer.p1.P1MediaTypes.IMAGE },
-                            videoMediaCount = images.count { it.mediaType == dev.abdus.apps.shimmer.p1.P1MediaTypes.VIDEO },
-                            unknownMediaCount = images.count { it.mediaType == dev.abdus.apps.shimmer.p1.P1MediaTypes.UNKNOWN },
+                            imageMediaCount = counts[0], videoMediaCount = counts[1], unknownMediaCount = counts[2],
                             subdirectoryCount = subdirectoryCount,
                             // P9-GALLERY-01：卡片预览图。chooseSourcePreview 的选法与旧 P1 页一致
                             // （目录取最后一张、单图/多图取第一张），所以两侧看到的是同一张。
                             // P9-PREVIEW-EDIT-01：用户自选的预览优先，与旧 P1/P2 页读同一份存储。
                             previewUri = SourcePreviewOverrides.lookup(overrides, entity.kind, entity.id)
-                                ?: images.takeIf { it.isNotEmpty() }
-                                    ?.let { chooseSourcePreview(entity.kind, it).uri },
+                                ?: automaticPreviews[entity.id],
                         )
                         item.copy(directoryRows = directoryRowsFor(item), batchPage = batchPageFor(item))
                     }
@@ -150,9 +163,10 @@ class GalleryViewModel @JvmOverloads constructor(
                     expandedDirectories.keys.retainAll(liveIds)
                     batchImages.keys.retainAll(liveIds)
                     batchViews.keys.retainAll(liveIds)
+                    automaticPreviews.keys.retainAll(liveIds)
                     // 逐个来源读取期间可能收到外部停用通知；提交时用当前停用集合重算，避免旧页覆写新状态。
                     _uiState.value = _uiState.value.copy(
-                        sources = sourceItems.map { it.copy(batchPage = batchPageFor(it)) },
+                        sources = orderedCards(sourceItems.map { it.copy(batchPage = batchPageFor(it)) }),
                         isLoading = false,
                     )
                 }
@@ -163,6 +177,45 @@ class GalleryViewModel @JvmOverloads constructor(
                     isLoading = false,
                     message = "读取图片来源失败（${failed.javaClass.simpleName}）；已有配置保留。",
                 )
+            }
+        }
+    }
+
+    private fun orderedCards(items: List<SourceItem>): List<SourceItem> {
+        val byId = items.associateBy { it.id }
+        return GalleryCardOrder.reconcile(items.map { it.id }, savedCardOrder).mapNotNull(byId::get)
+    }
+
+    private fun refreshPreviews() {
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch {
+            try {
+                val overrides = withContext(Dispatchers.IO) { previewOverrides.all() }
+                _uiState.value = _uiState.value.copy(sources = _uiState.value.sources.map {
+                    it.copy(previewUri = SourcePreviewOverrides.lookup(overrides, it.kind, it.id) ?: automaticPreviews[it.id])
+                })
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { /* 保留已显示预览，后续来源通知仍可更新。 */ }
+        }
+    }
+
+    fun reorderCards(ids: List<String>) {
+        val current = _uiState.value
+        if (current.isImporting || current.isSavingCardOrder || !GalleryCardOrder.isPermutation(current.sources.map { it.id }, ids)) return
+        val proposed = ids.toList()
+        val previous = current.sources.map { it.id }
+        savedCardOrder = proposed
+        _uiState.value = current.copy(sources = orderedCards(current.sources), isSavingCardOrder = true)
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { cardOrderStore.save(proposed) }
+                _uiState.value = _uiState.value.copy(isSavingCardOrder = false)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                savedCardOrder = previous
+                _uiState.value = _uiState.value.copy(sources = orderedCards(_uiState.value.sources),
+                    isSavingCardOrder = false, message = "顺序未保存，已恢复原排列")
             }
         }
     }
@@ -412,7 +465,7 @@ class GalleryViewModel @JvmOverloads constructor(
                 "添加失败：${e.message ?: e.javaClass.simpleName}"
             }
             _uiState.value = _uiState.value.copy(isImporting = false, importProgress = null)
-            refresh()
+            refresh(force = true)
             _uiState.value = _uiState.value.copy(message = message)
         }
     }
@@ -468,4 +521,5 @@ data class GalleryUiState(
     val isImporting: Boolean = false,
     /** 扫描进度；目录来源和一组多选有（多选按已处理张数），单张导入为 null。 */
     val importProgress: P1ScanProgress? = null,
+    val isSavingCardOrder: Boolean = false,
 )

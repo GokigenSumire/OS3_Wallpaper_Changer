@@ -67,11 +67,10 @@ class P4ScheduleActivityTest {
         // The page reads the coordinator back, so the store listener already applied the change.
         assertTrue(texts(activity).any { it.startsWith("调度：已暂停全部调度") })
 
-        click(activity, "锁屏后切换（下一次可见时）：关")
-        click(activity, "解锁时切换：关")
+        click(activity, "锁屏切换：关")
         val saved = store.loadSettings()
-        assertTrue(saved.onLock && saved.onUnlock && !saved.onScreenOff)
-        assertTrue(texts(activity).contains("锁屏后切换（下一次可见时）：开"))
+        assertTrue(saved.lockCycleActive && saved.onLock && saved.onUnlock && saved.onScreenOff)
+        assertTrue(texts(activity).contains("锁屏切换：开"))
     }
 
     @Test

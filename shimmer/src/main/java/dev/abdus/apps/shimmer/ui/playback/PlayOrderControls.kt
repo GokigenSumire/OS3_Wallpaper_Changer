@@ -5,6 +5,11 @@ enum class PlayOrderMode(val label: String) { NAME("名称"), TIME("时间"), RA
 /** Stateless selectors: every chip directly saves a real order, with no Apply step. */
 data class PlayOrderControls(val mode: PlayOrderMode, val folders: Boolean = false,
                              val creation: Boolean = true, val descending: Boolean = false) {
+    fun selectMode(next: PlayOrderMode): PlayOrderControls =
+        if (next == PlayOrderMode.TIME && mode != PlayOrderMode.TIME)
+            PlayOrderControls(PlayOrderMode.TIME, folders = false, creation = false, descending = true)
+        else copy(mode = next)
+
     fun order(): PlayOrder = when (mode) {
         PlayOrderMode.RANDOM -> PlayOrder.RANDOM
         PlayOrderMode.MANUAL -> PlayOrder.MANUAL

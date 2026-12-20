@@ -23,13 +23,14 @@ data class P3Defaults(
 /**
  * Smart fit: automatically chooses the best fit mode based on image and screen aspect ratios.
  *
- * - If cropping in COVER mode would preserve >= 50% of the image area visible, use COVER
- * - Otherwise use FIT_WIDTH for wider images or FIT_HEIGHT for taller images
+ * - If cropping in COVER mode would preserve >= 94% of the image area visible, use COVER
+ * - Otherwise follow the oriented file: landscape FIT_WIDTH, portrait FIT_HEIGHT
  */
 object SmartFit {
-    private const val COVER_VISIBILITY_THRESHOLD = 0.5f
+    private const val COVER_VISIBILITY_THRESHOLD = 0.94f
 
     fun choose(imageWidth: Int, imageHeight: Int, viewWidth: Int, viewHeight: Int): FitMode {
+        if (imageWidth <= 0 || imageHeight <= 0 || viewWidth <= 0 || viewHeight <= 0) return FitMode.CONTAIN
         val imageRatio = imageWidth.toFloat() / imageHeight.toFloat()
         val viewRatio = viewWidth.toFloat() / viewHeight.toFloat()
 
@@ -37,7 +38,7 @@ object SmartFit {
 
         return if (visibleFraction >= COVER_VISIBILITY_THRESHOLD) {
             FitMode.COVER
-        } else if (imageRatio > viewRatio) {
+        } else if (imageWidth >= imageHeight) {
             FitMode.FIT_WIDTH
         } else {
             FitMode.FIT_HEIGHT
@@ -102,7 +103,7 @@ object TransformResolution {
      * Used after decoding to finalize smart-fit placements.
      */
     fun adaptFit(resolved: ResolvedTransform, defaults: P3Defaults, imageWidth: Int, imageHeight: Int, viewWidth: Int, viewHeight: Int): ResolvedTransform {
-        if (!smartFitApplies(resolved, defaults)) return resolved
+        if (!resolved.fromDefault) return resolved
         val adapted = defaults.adaptedTo(imageWidth, imageHeight, viewWidth, viewHeight)
         return resolved.copy(transform = resolved.transform.copy(fitMode = adapted.fitMode))
     }

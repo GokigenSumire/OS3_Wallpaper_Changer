@@ -107,13 +107,17 @@ class WallpaperPreferences(
         const val KEY_P2_STATIC_TEST_MODE = "p2_static_test_mode"
         const val KEY_SHIMMER_EFFECTS_RETIRED = "p9_shimmer_effects_retired"
         const val KEY_P3_DEFAULT_FIT_MODE = "p3_default_fit_mode"
+        const val KEY_P3_MOVING_FIT_MODE = "p3_moving_fit_mode"
+        const val KEY_P3_AUTO_COPY = "p3_auto_copy"
+        const val KEY_P3_COPY_COUNT = "p3_copy_count"
         const val KEY_P3_DEFAULT_BLUR_FILL = "p3_default_blur_fill"
         const val KEY_P3_INHERIT_PREVIOUS = "p3_inherit_previous"
         const val KEY_DISABLED_IMAGES = "disabled_images"
 
         /** Keys whose change can alter the placement of an image without its own saved config. */
-        val P3_DEFAULT_KEYS = setOf(KEY_P3_DEFAULT_FIT_MODE, KEY_P3_DEFAULT_BLUR_FILL, KEY_P3_INHERIT_PREVIOUS)
-        private val DOMAIN_KEYS = P3_DEFAULT_KEYS + KEY_DISABLED_IMAGES
+        val P3_DEFAULT_KEYS = setOf(KEY_P3_DEFAULT_FIT_MODE, KEY_P3_MOVING_FIT_MODE, KEY_P3_DEFAULT_BLUR_FILL, KEY_P3_INHERIT_PREVIOUS)
+        const val KEY_P3_FILL_SAMPLING = "p3_fill_sampling"
+        private val DOMAIN_KEYS = P3_DEFAULT_KEYS + KEY_DISABLED_IMAGES + KEY_P3_FILL_SAMPLING + KEY_P3_AUTO_COPY + KEY_P3_COPY_COUNT
 
         const val DEFAULT_BLUR_AMOUNT = 0.5f
         const val DEFAULT_DIM_AMOUNT = 0.1f
@@ -429,8 +433,18 @@ class WallpaperPreferences(
             isBlurOnScreenLockEnabled() || isBlurTimeoutEnabled()
 
     /** P3 global placement defaults; an unknown stored fit mode reads as COVER with smartFit. */
-    fun getP3Defaults(): P3Defaults {
-        val storedFitMode = domainPrefs.getString(KEY_P3_DEFAULT_FIT_MODE, null)
+    fun getP3FillSampling(): Int = runCatching { domainPrefs.getInt(KEY_P3_FILL_SAMPLING, 0).coerceIn(0, 2) }.getOrDefault(0)
+    fun setP3FillSampling(value: Int) { domainPrefs.edit().putInt(KEY_P3_FILL_SAMPLING, value.coerceIn(0, 2)).apply() }
+
+    fun autoCopyEnabled(): Boolean = runCatching { domainPrefs.getBoolean(KEY_P3_AUTO_COPY, false) }.getOrDefault(false)
+    fun setAutoCopyEnabled(enabled: Boolean) { domainPrefs.edit().putBoolean(KEY_P3_AUTO_COPY, enabled).apply() }
+    /** 0为智能，1～3为额外复制份数；不修改原队列。 */
+    fun autoCopyCount(): Int = runCatching { domainPrefs.getInt(KEY_P3_COPY_COUNT, 0).coerceIn(0, 3) }.getOrDefault(0)
+    fun setAutoCopyCount(count: Int) { require(count in 0..3); domainPrefs.edit().putInt(KEY_P3_COPY_COUNT, count).apply() }
+
+    fun getP3Defaults(moving: Boolean = false): P3Defaults {
+        val legacy = domainPrefs.getString(KEY_P3_DEFAULT_FIT_MODE, null)
+        val storedFitMode = if (moving) domainPrefs.getString(KEY_P3_MOVING_FIT_MODE, legacy) else legacy
         val recognizedFitMode = FitMode.entries.firstOrNull { it.name == storedFitMode }
         val isSmartOrUnknown = storedFitMode == null || storedFitMode == "SMART" || recognizedFitMode == null
         val fitMode = when {
@@ -445,12 +459,18 @@ class WallpaperPreferences(
         )
     }
 
-    fun setP3SmartFit() {
-        domainPrefs.edit { putString(KEY_P3_DEFAULT_FIT_MODE, "SMART") }
+    fun setP3SmartFit(moving: Boolean = false) {
+        domainPrefs.edit {
+            if (!moving && !domainPrefs.contains(KEY_P3_MOVING_FIT_MODE)) putString(KEY_P3_MOVING_FIT_MODE, domainPrefs.getString(KEY_P3_DEFAULT_FIT_MODE, "SMART"))
+            putString(if (moving) KEY_P3_MOVING_FIT_MODE else KEY_P3_DEFAULT_FIT_MODE, "SMART")
+        }
     }
 
-    fun setP3DefaultFitMode(mode: FitMode) {
-        domainPrefs.edit { putString(KEY_P3_DEFAULT_FIT_MODE, mode.name) }
+    fun setP3DefaultFitMode(mode: FitMode, moving: Boolean = false) {
+        domainPrefs.edit {
+            if (!moving && !domainPrefs.contains(KEY_P3_MOVING_FIT_MODE)) putString(KEY_P3_MOVING_FIT_MODE, domainPrefs.getString(KEY_P3_DEFAULT_FIT_MODE, "SMART"))
+            putString(if (moving) KEY_P3_MOVING_FIT_MODE else KEY_P3_DEFAULT_FIT_MODE, mode.name)
+        }
     }
 
     fun setP3DefaultBlurFill(enabled: Boolean) {

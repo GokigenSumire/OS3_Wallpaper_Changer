@@ -88,7 +88,7 @@ fun GalleryScreen(
                     IconButton(
                         modifier = Modifier.guideAnchor(GuideAnchor.ADD_SOURCE, interactive),
                         onClick = { showAddSheet = true },
-                        enabled = interactive && !uiState.isImporting &&
+                        enabled = interactive && !uiState.isImporting && !uiState.isSavingCardOrder &&
                             (!(guide?.progress?.active == true && guide.progress.current == GuideStep.SOURCE) || !uiState.isLoading),
                     ) {
                         Icon(Icons.Default.Add, contentDescription = "添加来源")
@@ -120,13 +120,10 @@ fun GalleryScreen(
                     EmptySourcesState(modifier = Modifier.fillMaxSize())
                 }
                 else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        // P9-FLOAT-INSET-01：悬浮底栏开启时底部多留白，最后一张卡片的操作区才不被药丸挡住
-                        contentPadding = tabContentPadding(),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.m)
-                    ) {
-                        items(uiState.sources, key = { it.id }) { source ->
+                    GalleryCardList(sources = uiState.sources,
+                        enabled = interactive && !uiState.isImporting && !uiState.isSavingCardOrder,
+                        saving = uiState.isSavingCardOrder, contentPadding = tabContentPadding(),
+                        onReorder = viewModel::reorderCards) { source, dragging ->
                             SourceCard(
                                 source = source,
                                 onToggleEnabled = { viewModel.toggleSourceEnabled(source.id) },
@@ -139,7 +136,7 @@ fun GalleryScreen(
                                             ?.let { viewModel.setCustomPreview(source.id, it) }
                                     }
                                 },
-                                busy = uiState.isImporting || !interactive,
+                                busy = uiState.isImporting || uiState.isSavingCardOrder || dragging || !interactive,
                                 onDelete = { pendingDelete = source },
                                 onToggleDirectory = { path -> viewModel.toggleDirectoryExpanded(source.id, path) },
                                 onSetDirectoryEnabled = { path, enabled ->
@@ -151,7 +148,6 @@ fun GalleryScreen(
                                     viewModel.setBatchImageEnabled(source.id, uri, enabled)
                                 },
                             )
-                        }
                     }
                 }
             }
@@ -161,6 +157,7 @@ fun GalleryScreen(
 
     if (showAddSheet) {
         AddSourceDialog(
+            onCollage = { showAddSheet = false; context.startActivity(dev.abdus.apps.shimmer.collage.CollageActivity.intent(context, wallpaperTarget)) },
             onDismiss = { showAddSheet = false },
             onPickDirectory = { includeSubdirectories ->
                 showAddSheet = false
@@ -269,6 +266,7 @@ private fun AddSourceDialog(
     onPickDirectory: (includeSubdirectories: Boolean) -> Unit,
     onPickSingle: () -> Unit,
     onPickMultiple: () -> Unit,
+    onCollage: () -> Unit,
 ) {
     var includeSubdirectories by rememberSaveable { mutableStateOf(true) }
     AlertDialog(
@@ -295,6 +293,7 @@ private fun AddSourceDialog(
                 TextButton(onClick = onPickMultiple, modifier = Modifier.fillMaxWidth()) {
                     Text("多项媒体")
                 }
+                TextButton(onClick = onCollage, modifier = Modifier.fillMaxWidth()) { Text("组合画面") }
             }
         },
         confirmButton = {},

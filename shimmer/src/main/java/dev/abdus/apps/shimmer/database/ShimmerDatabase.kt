@@ -195,6 +195,13 @@ data class P1PlaybackImage @Ignore constructor(
 
 @Dao
 interface P1SourceDao {
+    /** A bounded picker over existing target-local gallery links; not playback authorisation. */
+    @Query("""SELECT DISTINCT i.* FROM image_records i
+        INNER JOIN source_image_links l ON l.imageId = i.id
+        WHERE i.metadataState = 'COMMITTED' AND i.mediaType != 'VIDEO'
+        ORDER BY i.displayName COLLATE NOCASE, i.id LIMIT :limit OFFSET :offset""")
+    suspend fun collageImagePage(limit: Int, offset: Int): List<P1ImageRecordEntity>
+
     /** Metadata for the paged disabled list, including stopped sources; never authorises playback. */
     @Query("""SELECT i.id AS id, i.uri AS uri, i.displayName AS displayName,
         i.relativePath AS relativePath, s.id AS sourceId, s.sourceOrder AS sourceOrder,

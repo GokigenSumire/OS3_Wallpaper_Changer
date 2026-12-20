@@ -1,0 +1,14 @@
+{
+  "status": "PASS",
+  "versionCode": 123,
+  "geometryUnchanged": true,
+  "monochromeUnchanged": true,
+  "stopsPerLeaf": 4,
+  "highlightPaths": 6,
+  "device": "NOT_RUN",
+  "resources": {
+    "background": "D056EA5AC19EF59E141318619FBB20BC4FF9C78E3CA7A109574FEA013C8332B5",
+    "foreground": "07679FFFEE897808CEDB53E72CC1E5EE63A2BE7788B4A60289F1BDA368E7618B",
+    "monochrome": "E2A775E302F466CA4D7D8E571BD3157CE5183C8D282D2823F3813A400796758F"
+  }
+}

@@ -14,7 +14,7 @@ import dev.abdus.apps.shimmer.ui.theme.Spacing
  * 全局设置卡片
  * 适配方式 + 模糊填充 + 新图继承上一张的调整
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun GlobalSettingsCard(
     selectedFitMode: FitMode,
@@ -24,8 +24,14 @@ fun GlobalSettingsCard(
     inheritPreviousEnabled: Boolean,
     onInheritPreviousToggle: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    wallpaperTarget: dev.abdus.apps.shimmer.p10.WallpaperTarget = dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME,
+    movingFitMode: FitMode = selectedFitMode,
+    onMovingFitModeSelected: (FitMode) -> Unit = onFitModeSelected,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember(context, wallpaperTarget) { dev.abdus.apps.shimmer.WallpaperPreferences.create(context, wallpaperTarget) }
+    var sampling by remember(prefs) { mutableIntStateOf(prefs.getP3FillSampling()) }
+    dev.abdus.apps.shimmer.ui.navigation.RefreshOnResume { sampling = prefs.getP3FillSampling() }
 
     BlurredCard(
         modifier = modifier.fillMaxWidth(),
@@ -43,47 +49,10 @@ fun GlobalSettingsCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            // 适配方式下拉选择
-            Column {
-                Text(
-                    text = "适配方式",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(Spacing.xs))
-
-                ExposedDropdownMenuBox(
-                    expanded = expanded,
-                    onExpandedChange = { expanded = it }
-                ) {
-                    OutlinedTextField(
-                        value = selectedFitMode.displayName,
-                        onValueChange = {},
-                        readOnly = true,
-                        trailingIcon = {
-                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .menuAnchor(),
-                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors()
-                    )
-
-                    ExposedDropdownMenu(
-                        expanded = expanded,
-                        onDismissRequest = { expanded = false }
-                    ) {
-                        FitMode.entries.forEach { mode ->
-                            DropdownMenuItem(
-                                text = { Text(mode.displayName) },
-                                onClick = {
-                                    onFitModeSelected(mode)
-                                    expanded = false
-                                }
-                            )
-                        }
-                    }
-                }
+            Text("适配方式", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FitSelector("图片", selectedFitMode, onFitModeSelected, Modifier.weight(1f))
+                FitSelector("动态／视频", movingFitMode, onMovingFitModeSelected, Modifier.weight(1f))
             }
 
             // 模糊填充滑块开关
@@ -105,6 +74,16 @@ fun GlobalSettingsCard(
                 }
 
             }
+
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("柔和延展", "上下分区", "复制模糊").forEachIndexed { index, label ->
+                    dev.abdus.apps.shimmer.ui.components.ChoicePill(label, sampling == index, {
+                        sampling = index; prefs.setP3FillSampling(index)
+                    }, enabled = blurFillEnabled)
+                }
+            }
+
+            dev.abdus.apps.shimmer.ui.playback.components.QueueCompositionControls(wallpaperTarget)
 
             // P9-PLAYBACK-ENTRIES-01：旧 P2 页 P3 区的第三个开关，版本 39 未搬入
             Column {
@@ -130,6 +109,21 @@ fun GlobalSettingsCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FitSelector(label: String, selected: FitMode, change: (FitMode) -> Unit, modifier: Modifier) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(expanded, { expanded = it }, modifier) {
+        OutlinedTextField(selected.displayName, {}, readOnly = true, label = { Text(label) },
+            textStyle = MaterialTheme.typography.bodyMedium,
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+            modifier = Modifier.fillMaxWidth().menuAnchor())
+        ExposedDropdownMenu(expanded, { expanded = false }) {
+            FitMode.entries.forEach { mode -> DropdownMenuItem(text = { Text(mode.displayName) }, onClick = { change(mode); expanded = false }) }
         }
     }
 }

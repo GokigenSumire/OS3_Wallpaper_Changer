@@ -23,7 +23,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
-enum class MediaFrameState { PREPARING, VIDEO, STILL, ENDED, FALLBACK_ERROR, FALLBACK_HDR, FALLBACK_BUSY, FALLBACK_TIMEOUT }
+enum class MediaFrameState { PREPARING, VIDEO, STILL, ENDED, WAITING_NEXT, WAITING_LOOP, FALLBACK_ERROR, FALLBACK_HDR, FALLBACK_BUSY, FALLBACK_TIMEOUT }
 
 /** One renderer's control plane. GL never waits for its main-looper player or vice versa. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -32,6 +32,7 @@ class MediaPlaybackOwner(
     private val requestRender: () -> Unit,
     private val audioEligible: Boolean = false,
     private val wallpaperTarget: dev.abdus.apps.shimmer.p10.WallpaperTarget = dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME,
+    private val formalPlayback: Boolean = audioEligible,
     private val playerFactory: (Context, androidx.media3.datasource.DataSource.Factory) -> Player = { app, source ->
         ExoPlayer.Builder(app).setLooper(Looper.getMainLooper())
             .setMediaSourceFactory(DefaultMediaSourceFactory(source)).build()
@@ -42,6 +43,18 @@ class MediaPlaybackOwner(
     private val soundVisible = AtomicBoolean(false)
     private val sessions = ConcurrentHashMap.newKeySet<Session>()
     private val restartPolicy = MediaRestartPolicy()
+    // Main-looper only. Identity is the presentation asset, never its URI. Weak references avoid retaining bitmaps.
+    private data class PlayRun(val asset: java.lang.ref.WeakReference<Any>, val clip: MediaClip,
+        val config: Any, var completed: Int = 0)
+    private val playRuns = mutableListOf<PlayRun>()
+    private fun playRun(asset: Any, clip: MediaClip, config: Any): PlayRun {
+        playRuns.removeAll { it.asset.get() == null || it.asset.get() === asset && (it.clip != clip || it.config != config) }
+        return playRuns.firstOrNull { it.asset.get() === asset && it.clip == clip && it.config == config }
+            ?: PlayRun(java.lang.ref.WeakReference(asset), clip, config).also {
+                if (playRuns.size >= 8) playRuns.removeAt(0)
+                playRuns.add(it)
+            }
+    }
     companion object {
         const val START_TIMEOUT_MS = 8_000L
         private val main = Handler(Looper.getMainLooper())
@@ -105,16 +118,17 @@ class MediaPlaybackOwner(
         onMain { sessions.forEach { it.visibilityChanged() }; reconcileAudio() }
     }
     fun observeKeyguard(locked: Boolean) { onMain {
-        if (restartPolicy.observe(locked, MediaPreferences.restartOnLock(app), MediaPreferences.restartOnUnlock(app))) {
+        val restart = MediaPreferences.restartSettings(app, wallpaperTarget)
+        if (restartPolicy.observe(locked, restart.enabled && restart.onLock, restart.enabled && restart.onUnlock)) {
             sessions.forEach { it.restartFromBeginning() }
         }
     } }
-    fun open(clip: MediaClip, surface: Surface): Session = Session(clip, surface).also {
+    fun open(clip: MediaClip, surface: Surface, playbackAsset: Any = Any()): Session = Session(clip, surface, playbackAsset).also {
         sessions.add(it)
         onMain { it.updateMode() }
     }
 
-    inner class Session internal constructor(val clip: MediaClip, private val surface: Surface) {
+    inner class Session internal constructor(val clip: MediaClip, private val surface: Surface, private val playbackAsset: Any) {
         @Volatile var state: MediaFrameState = MediaFrameState.PREPARING
             private set
         @Volatile var mode: MotionMode = MotionMode.LOOP
@@ -133,13 +147,20 @@ class MediaPlaybackOwner(
         private var player: Player? = null
         private var position = 0L
         private var hasFrame = false
+        private var advanceOnEnd = false
+        private var playCount = 0
+        private var run: PlayRun? = null
+        private fun nativeRepeat(): Int = if (loopSettings.choice == dev.abdus.apps.shimmer.p5.TransitionChoice.NONE &&
+            (playCount == 0 || (run?.completed ?: 0) + 1 < playCount)) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        private var loopSettings = dev.abdus.apps.shimmer.p5.TransitionSettings(choice = dev.abdus.apps.shimmer.p5.TransitionChoice.NONE)
+        @Volatile private var endProof: (() -> Boolean)? = null
         private var hasAudioTrack = false
         private var soundApplied = false
         private val soundFocus = WallpaperSoundFocus(app) { audible ->
             player?.volume = if (audible && soundApplied && canPlaySound()) 1f else 0f
         }
         internal fun canPlaySound(): Boolean = audioEligible && allowed.get() && !closed.get() && soundVisible.get() &&
-            player != null && hasFrame && hasAudioTrack && MediaSoundService.isReady && mode != MotionMode.STILL && MediaPreferences.soundEnabled(app, clip.kind) &&
+            player != null && hasFrame && hasAudioTrack && MediaSoundService.isReady && mode != MotionMode.STILL && MediaPreferences.soundEnabled(app, clip.kind, wallpaperTarget) &&
             MediaPreferences.itemSoundEnabled(app, clip.uri, wallpaperTarget)
         internal fun applySound(enabled: Boolean) {
             val instance = player ?: return
@@ -161,8 +182,18 @@ class MediaPlaybackOwner(
         }
         internal fun updateMode() {
             if (closed.get()) return
-            val next = if (clip.kind == MediaKind.MOTION_PHOTO) MediaPreferences.motionMode(app) else MotionMode.LOOP
-            val changed = next != mode
+            val base = MediaPreferences.playbackMode(app, clip.kind, wallpaperTarget)
+            val count = MediaPreferences.playbackCount(app, clip.kind, wallpaperTarget)
+            val advance = base != MotionMode.STILL && count > 0 && MediaPreferences.advanceOnEnd(app, clip.kind, wallpaperTarget)
+            val next = base
+            val nextLoop = if (formalPlayback && next == MotionMode.LOOP)
+                MediaLoopPreferences.load(app, clip.kind, wallpaperTarget) else
+                dev.abdus.apps.shimmer.p5.TransitionSettings(choice = dev.abdus.apps.shimmer.p5.TransitionChoice.NONE)
+            val changed = next != mode || count != playCount || advance != advanceOnEnd || loopSettings != nextLoop
+            run = playRun(playbackAsset, clip, listOf(next, count, advance, nextLoop))
+            playCount = count
+            loopSettings = nextLoop
+            advanceOnEnd = advance
             mode = next
             if (changed) {
                 resumeFrameHeld = false
@@ -176,7 +207,19 @@ class MediaPlaybackOwner(
                 state = MediaFrameState.STILL
                 releasePlayer()
                 requestRender()
-            } else reconcile()
+            } else if (count > 0 && (run?.completed ?: 0) >= count) {
+                // EGL recreation may reopen the same presentation after it has finished.
+                // Do not silently add another play while awaiting a queued next-item request.
+                state = if (advance) MediaFrameState.WAITING_NEXT else MediaFrameState.ENDED
+                if (endProof?.invoke() != true && advance) {
+                    val generation = outputGeneration
+                    endProof = { !closed.get() && state == MediaFrameState.WAITING_NEXT && outputGeneration == generation }
+                }
+                requestRender()
+            } else {
+                reconcile()
+                if (state in setOf(MediaFrameState.WAITING_NEXT, MediaFrameState.WAITING_LOOP)) requestRender()
+            }
         }
         internal fun visibilityChanged() {
             if (!allowed.get() || transientHolds > 0) {
@@ -192,6 +235,7 @@ class MediaPlaybackOwner(
         }
         internal fun restartFromBeginning() {
             if (closed.get() || mode == MotionMode.STILL) return
+            if (playCount > 0 && (run?.completed ?: 0) >= playCount) return
             resumeFrameHeld = false
             releasePlayer(savePosition = false)
             position = 0L
@@ -202,7 +246,7 @@ class MediaPlaybackOwner(
             requestRender()
         }
         internal fun reconcile() {
-            if (closed.get() || !allowed.get() || transientHolds > 0 || mode == MotionMode.STILL || state == MediaFrameState.ENDED) return
+            if (closed.get() || !allowed.get() || transientHolds > 0 || mode == MotionMode.STILL || state in setOf(MediaFrameState.ENDED, MediaFrameState.WAITING_NEXT, MediaFrameState.WAITING_LOOP)) return
             if (clip.hdr) { state = MediaFrameState.FALLBACK_HDR; requestRender(); return }
             if (player != null || state in setOf(MediaFrameState.FALLBACK_ERROR, MediaFrameState.FALLBACK_TIMEOUT)) return
             if (!budget.acquire(this)) {
@@ -228,10 +272,18 @@ class MediaPlaybackOwner(
                 instance.trackSelectionParameters = instance.trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
-                instance.repeatMode = if (mode == MotionMode.LOOP) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                instance.repeatMode = nativeRepeat()
                 instance.volume = 0f
                 soundApplied = false
                 instance.addListener(object : Player.Listener {
+                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        if (player !== instance || closed.get() || reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) return
+                        if (playCount > 0) {
+                            run?.let { it.completed = (it.completed + 1).coerceAtMost(playCount) }
+                            // This repeat has entered the next play; disable repetition before its final end.
+                            instance.repeatMode = nativeRepeat()
+                        }
+                    }
                     override fun onRenderedFirstFrame() {
                         if (player !== instance || closed.get() || !allowed.get()) return
                         producerReady = true
@@ -269,10 +321,20 @@ class MediaPlaybackOwner(
                     }
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (player !== instance || closed.get()) return
-                        if (playbackState == Player.STATE_ENDED && mode == MotionMode.ONCE) {
+                        if (playbackState == Player.STATE_ENDED && (playCount > 0 || loopSettings.choice != dev.abdus.apps.shimmer.p5.TransitionChoice.NONE)) {
+                            if (playCount > 0) run?.let { it.completed = (it.completed + 1).coerceAtMost(playCount) }
+                            val repeatAgain = playCount == 0 || (run?.completed ?: 0) < playCount
                             transientlyPaused = false
-                            state = MediaFrameState.ENDED
+                            // Hold the last consumed GPU frame while the current formal engine advances.
+                            resumeFrameHeld = (advanceOnEnd || repeatAgain) && hasFrame
+                            state = when {
+                                repeatAgain -> MediaFrameState.WAITING_LOOP
+                                advanceOnEnd -> MediaFrameState.WAITING_NEXT
+                                else -> MediaFrameState.ENDED
+                            }
                             releasePlayer(savePosition = false)
+                            val generation = outputGeneration
+                            endProof = { !closed.get() && state in setOf(MediaFrameState.WAITING_NEXT, MediaFrameState.WAITING_LOOP) && outputGeneration == generation }
                             requestRender()
                         }
                     }
@@ -305,6 +367,8 @@ class MediaPlaybackOwner(
                 }
             }
         } }
+        /** Proof expires on close, mode change or decoder restart, including the same URI. */
+        fun completionProof(): (() -> Boolean)? = endProof?.takeIf { it() }
         fun close(afterDetach: () -> Unit = {}) {
             if (!closed.compareAndSet(false, true)) { onMain(afterDetach); return }
             sessions.remove(this)

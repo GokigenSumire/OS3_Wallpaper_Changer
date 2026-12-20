@@ -187,6 +187,7 @@ fun QueueImageRow(
     /** 非空时是停用段：沿用缩略图和展开行为，只给恢复操作，绝不播放或参与调序。 */
     restoreAction: (() -> Unit)? = null,
     wallpaperTarget: dev.abdus.apps.shimmer.p10.WallpaperTarget = dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME,
+    selectionOnly: Boolean = false,
 ) {
     val actions = PlaybackRowDisclosure.actions(actionsExpanded, manual && !multiMode && restoreAction == null, image.selected)
     val highlight = highlightColors()
@@ -222,7 +223,7 @@ fun QueueImageRow(
                 }
                 Box(modifier = Modifier.weight(1f)) {
                     ImageRowBody(image, enabled, content, actionsExpanded, actions.showReorderSelection,
-                        onMoveUp, onMoveDown, disabled = restoreAction != null)
+                        onMoveUp, onMoveDown, disabled = restoreAction != null, selectionOnly = selectionOnly)
                 }
             }
             if (actions.showPlay) {
@@ -267,6 +268,7 @@ private fun ImageRowBody(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     disabled: Boolean = false,
+    selectionOnly: Boolean = false,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -309,7 +311,7 @@ private fun ImageRowBody(
                 }
             }
         }
-        Icon(
+        if (!selectionOnly) Icon(
             imageVector = if (actionsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
             contentDescription = null,
             tint = content.copy(alpha = 0.78f),

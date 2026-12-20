@@ -27,6 +27,7 @@ fun TransitionSettingsCard(
     duration: Int,
     onDurationChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    wallpaperTarget: dev.abdus.apps.shimmer.p10.WallpaperTarget = dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME,
 ) {
     var expanded by remember { mutableStateOf(false) }
 
@@ -153,8 +154,60 @@ fun TransitionSettingsCard(
                     )
                 }
             }
+            HorizontalDivider()
+            Text("媒体循环", style = MaterialTheme.typography.titleSmall)
+            MediaLoopControls(wallpaperTarget, dev.abdus.apps.shimmer.media.MediaKind.VIDEO, "视频")
+            MediaLoopControls(wallpaperTarget, dev.abdus.apps.shimmer.media.MediaKind.MOTION_PHOTO, "动态照片")
+            Text("用于两次播放之间；次数播满后，换项沿用队列过渡。",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MediaLoopControls(target: dev.abdus.apps.shimmer.p10.WallpaperTarget,
+                              kind: dev.abdus.apps.shimmer.media.MediaKind, title: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var value by remember(target, kind) { mutableStateOf(dev.abdus.apps.shimmer.media.MediaLoopPreferences.load(context, kind, target)) }
+    var menu by remember { mutableStateOf(false) }
+    var input by remember { mutableStateOf(false) }
+    dev.abdus.apps.shimmer.ui.navigation.RefreshOnResume {
+        value = dev.abdus.apps.shimmer.media.MediaLoopPreferences.load(context, kind, target)
+    }
+    fun save(next: dev.abdus.apps.shimmer.p5.TransitionSettings) {
+        value = next.normalized()
+        dev.abdus.apps.shimmer.media.MediaLoopPreferences.save(context, kind, target, value)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            TextButton(onClick = { input = true }, enabled = value.choice != dev.abdus.apps.shimmer.p5.TransitionChoice.NONE) {
+                Text("${value.durationMillis} ms")
+            }
+        }
+        ExposedDropdownMenuBox(expanded = menu, onExpandedChange = { menu = it }) {
+            val effect = when (value.choice) {
+                dev.abdus.apps.shimmer.p5.TransitionChoice.NONE -> "无过渡"
+                dev.abdus.apps.shimmer.p5.TransitionChoice.CROSSFADE -> "淡入淡出"
+                dev.abdus.apps.shimmer.p5.TransitionChoice.FADE_THROUGH -> "淡出再淡入"
+                dev.abdus.apps.shimmer.p5.TransitionChoice.SLIDE -> "滑动"
+                dev.abdus.apps.shimmer.p5.TransitionChoice.ZOOM -> "缩放"
+                dev.abdus.apps.shimmer.p5.TransitionChoice.RANDOM -> "随机"
+            }
+            OutlinedTextField(value = effect, onValueChange = {}, readOnly = true,
+                modifier = Modifier.fillMaxWidth().menuAnchor(),
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(menu) })
+            ExposedDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                dev.abdus.apps.shimmer.p5.TransitionChoice.entries.zip(listOf("无过渡", "淡入淡出", "淡出再淡入", "滑动", "缩放", "随机"))
+                    .forEach { (choice, label) ->
+                        DropdownMenuItem(text = { Text(label) }, onClick = { save(value.copy(choice = choice)); menu = false })
+                    }
+            }
+        }
+    }
+    if (input) DurationInputDialog(value.durationMillis, onDismiss = { input = false },
+        onConfirm = { save(value.copy(durationMillis = it)); input = false })
 }
 
 /**

@@ -93,4 +93,14 @@ class PlaybackTimeOrderTest {
         assertEquals(PlayOrder.IMAGE_MODIFIED_ASC, controls.copy(descending = false).order())
         assertEquals(PlayOrder.RANDOM, controls.copy(mode = PlayOrderMode.RANDOM).order())
     }
+    @Test fun enteringTimeFromAnyOtherModeStartsWithImageModifiedNewestFirst() {
+        for (order in listOf(PlayOrder.NATURAL_ASC,PlayOrder.NATURAL_DESC,PlayOrder.RANDOM,PlayOrder.MANUAL)) {
+            assertEquals(PlayOrder.IMAGE_MODIFIED_DESC,PlayOrderControls.from(order).selectMode(PlayOrderMode.TIME).order())
+        }
+    }
+    @Test fun tappingTheSelectedTimeModePreservesExistingTimeDimensions() {
+        for (order in PlayOrder.entries.filter { it.name.startsWith("IMAGE_") || it.name.startsWith("FOLDER_") }) {
+            assertEquals(order,PlayOrderControls.from(order).selectMode(PlayOrderMode.TIME).order())
+        }
+    }
 }

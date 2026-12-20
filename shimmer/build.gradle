@@ -30,8 +30,8 @@ android {
         applicationId "personal.wallpaper.os3"
         minSdkVersion libs.versions.minSdk.get().toInteger()
         targetSdkVersion libs.versions.targetSdk.get().toInteger()
-        versionCode 118
-        versionName '1.4.11-p11-fresh-gallery'
+        versionCode 130
+        versionName '1.4.23-p11-press-shape'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
@@ -108,12 +108,14 @@ dependencies {
     testImplementation 'org.robolectric:robolectric:4.14.1'
     testImplementation 'androidx.test:core:1.6.1'
     testImplementation 'androidx.room:room-testing:2.7.2'
+    testImplementation 'androidx.compose.ui:ui-test-junit4:1.7.5'
     implementation libs.appCompat
     implementation platform(libs.composeBom)
     androidTestImplementation platform(libs.composeBom)
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'androidx.room:room-testing:2.7.2'
+    androidTestImplementation 'androidx.compose.ui:ui-test-junit4:1.7.5'
     implementation libs.androidxActivityCompose
     implementation libs.androidxLifecycleViewmodelCompose
     implementation libs.composeMaterial3

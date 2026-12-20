@@ -16,6 +16,7 @@ class VideoFrameTexture(
     private val height: Int,
     owner: MediaPlaybackOwner,
     private val requestRender: () -> Unit,
+    playbackAsset: Any = Any(),
 ) {
     private val closed = AtomicBoolean(false)
     private val available = AtomicBoolean(false)
@@ -39,13 +40,15 @@ class VideoFrameTexture(
     private val currentFrame: Boolean get() = hasFrame && session?.let { it.producerReady && latchedGeneration == it.outputGeneration } == true
     val showVideo: Boolean get() = MediaFrameContinuity.show(hasFrame, currentFrame, frozen,
         session?.transientlyPaused == true, session?.resumeFrameHeld == true, state)
+    val completionProof: (() -> Boolean)? get() = session?.completionProof()
     val displayState: MediaFrameState get() = if (showVideo && (currentFrame || frozen)) MediaFrameState.VIDEO else state
-    val presentationReady: Boolean get() = currentFrame || hasFrame && session?.transientlyPaused == true || state in setOf(MediaFrameState.STILL, MediaFrameState.ENDED,
+    val presentationReady: Boolean get() = currentFrame || hasFrame && session?.transientlyPaused == true || state in setOf(MediaFrameState.STILL, MediaFrameState.ENDED, MediaFrameState.WAITING_NEXT, MediaFrameState.WAITING_LOOP,
         MediaFrameState.FALLBACK_ERROR, MediaFrameState.FALLBACK_HDR, MediaFrameState.FALLBACK_BUSY, MediaFrameState.FALLBACK_TIMEOUT)
     private val sourceSize = VideoBlurPlan.Size(width, height)
     private val blurSize = VideoBlurPlan.size(width, height)
-    private val fillWidth = if (width >= height) minOf(width, 96) else (minOf(height, 96).toLong() * width / height).toInt().coerceAtLeast(1)
-    private val fillHeight = if (height >= width) minOf(height, 96) else (minOf(width, 96).toLong() * height / width).toInt().coerceAtLeast(1)
+    private val fillSize = VideoBlurPlan.fillSize(width, height)
+    private val fillWidth = fillSize.width
+    private val fillHeight = fillSize.height
     private var lastRadius = -1
     private val kernels = HashMap<Int, VideoBlurPlan.Kernel>()
 
@@ -61,7 +64,7 @@ class VideoFrameTexture(
             GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
             GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
             copyProgram = program(VERTEX, OES_FRAGMENT)
-            blurProgram = program(VERTEX, BLUR_FRAGMENT)
+            blurProgram = program(BLUR_VERTEX, BLUR_FRAGMENT)
             // A complete mip pyramid prefilters reduction BEFORE the separable blur samples.
             GLES30.glGenTextures(1, textures, 0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures[0])
@@ -82,7 +85,7 @@ class VideoFrameTexture(
                 }
             }
             surface = Surface(checkNotNull(source))
-            session = owner.open(clip, checkNotNull(surface))
+            session = owner.open(clip, checkNotNull(surface), playbackAsset)
         } catch (error: Throwable) {
             dispose(lost = false)
             throw error
@@ -116,9 +119,9 @@ class VideoFrameTexture(
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures[0])
                 GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
                 // Resolve resizing to a fixed texel grid before applying bilinear-paired weights.
-                draw(blurProgram, 3, fillWidth, fillHeight, textures[0], radius = 0)
-                draw(blurProgram, 4, fillWidth, fillHeight, textures[3], dx = 1f / fillWidth, radius = 6)
-                draw(blurProgram, 3, fillWidth, fillHeight, textures[4], dy = 1f / fillHeight, radius = 6)
+                draw(copyProgram, 3, fillWidth, fillHeight, external, externalTexture = true, cropToPoster = false)
+                draw(blurProgram, 4, fillWidth, fillHeight, textures[3], dx = 1f / fillWidth, radius = 12)
+                draw(blurProgram, 3, fillWidth, fillHeight, textures[4], dy = 1f / fillHeight, radius = 12)
             }
             if (radius > 0) {
                 draw(blurProgram, 1, blurSize.width, blurSize.height, textures[0], radius = 0)
@@ -138,7 +141,7 @@ class VideoFrameTexture(
         }
     }
 
-    private fun draw(p: Int, target: Int, w: Int, h: Int, input: Int, externalTexture: Boolean = false, dx: Float = 0f, dy: Float = 0f, radius: Int = 0) {
+    private fun draw(p: Int, target: Int, w: Int, h: Int, input: Int, externalTexture: Boolean = false, dx: Float = 0f, dy: Float = 0f, radius: Int = 0, cropToPoster: Boolean = true) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, framebuffers[target])
         GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, textures[target], 0)
         check(GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) == GLES30.GL_FRAMEBUFFER_COMPLETE)
@@ -150,7 +153,7 @@ class VideoFrameTexture(
         if (externalTexture) {
             GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(p, "uTransform"), 1, false, transform, 0)
             val ratio = session?.videoAspect?.takeIf { it.isFinite() && it > 0 } ?: (width.toFloat() / height)
-            val crop = MediaFrameGeometry.crop(ratio, width.toFloat() / height)
+            val crop = if (cropToPoster) MediaFrameGeometry.crop(ratio, width.toFloat() / height) else 1f to 1f
             GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "uCrop"), crop.first, crop.second)
         }
         else {
@@ -212,6 +215,14 @@ class VideoFrameTexture(
             in vec2 aTexCoords;
             out vec2 uv;
             void main() { gl_Position = aPosition; uv = aTexCoords; }
+        """.trimIndent()
+        // Preserve backing texture rows across each 2D FBO pass. QuadMesh uses top-left UVs.
+        private val BLUR_VERTEX = """
+            #version 300 es
+            in vec4 aPosition;
+            in vec2 aTexCoords;
+            out vec2 uv;
+            void main() { gl_Position = aPosition; uv = vec2(aTexCoords.x, 1.0 - aTexCoords.y); }
         """.trimIndent()
         private val OES_FRAGMENT = """
             #version 300 es

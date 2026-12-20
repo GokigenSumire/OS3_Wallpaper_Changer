@@ -34,6 +34,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".collage.CollageActivity" android:exported="false" />
         <activity android:name=".p10.capability.CapabilityActivity" android:exported="false" />
         <service android:name=".p10.input.LockCommandHostService" android:exported="true" />
         <activity android:name=".p10.editor.LockEditEntryActivity" android:exported="false"

@@ -21,6 +21,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import dev.abdus.apps.shimmer.ui.playback.components.playbackHeaderMask
+import dev.abdus.apps.shimmer.ui.playback.components.PlaybackSelectorHeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -200,35 +205,28 @@ fun PlaybackScreen(
                     }
                 },
             )
-            TabRow(selectedTabIndex = if (showPlaybackSettings) 1 else 0, containerColor = Color.Transparent) {
-                Tab(selected = !showPlaybackSettings, onClick = { showPlaybackSettings = false }, text = { Text("播放队列") })
-                Tab(selected = showPlaybackSettings, onClick = { showPlaybackSettings = true }, text = { Text("播放设置") })
-            }
-            if (uiState.multiReorder.enabled && !showPlaybackSettings) {
-                MultiReorderToolbar(
-                    state = uiState.multiReorder,
-                    busy = busy,
-                    onUp = { viewModel.moveMultiItems(-1) },
-                    onDown = { viewModel.moveMultiItems(1) },
-                    onPosition = { showMultiPosition = true },
-                    onClear = { viewModel.clearMultiSelection() },
-                    onFinish = { viewModel.setMultiReorder(false) },
-                )
-            }
             }
         }
     ) { paddingValues ->
         dev.abdus.apps.shimmer.ui.navigation.WallpaperTargetContent {
+        Box(Modifier.fillMaxSize().padding(paddingValues)) {
+        var headerHeight by remember { mutableIntStateOf(0) }
+        val density = LocalDensity.current
+        val direction = LocalLayoutDirection.current
+        val basePadding = tabContentPadding()
+        val headerInset = if (headerHeight > 0) with(density) { headerHeight.toDp() } else PlaybackSelectorHeight
+        val panelPadding = PaddingValues(start = basePadding.calculateStartPadding(direction),
+            top = basePadding.calculateTopPadding() + headerInset,
+            end = basePadding.calculateEndPadding(direction), bottom = basePadding.calculateBottomPadding())
+        Box(Modifier.fillMaxSize().playbackHeaderMask()) {
         if (showPlaybackSettings) {
-            Box(Modifier.fillMaxSize().padding(paddingValues)) {
-                PlaybackSettingsPage(wallpaperTarget, scrollState = settingsScrollState,
-                    onClearHistory = { resetManualOrder = false; showClearConfirm = true }, historyEnabled = !busy)
+            Box(Modifier.fillMaxSize()) {
+                PlaybackSettingsPage(wallpaperTarget, scrollState = settingsScrollState, contentPadding = panelPadding)
             }
         } else if (uiState.isLoading) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues),
+                    .fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator()
@@ -238,10 +236,9 @@ fun PlaybackScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues),
+                    .fillMaxSize(),
                 // P9-FLOAT-INSET-01：悬浮底栏开启时底部多留白，最后一项才不被药丸挡住
-                contentPadding = tabContentPadding(),
+                contentPadding = panelPadding,
                 verticalArrangement = Arrangement.spacedBy(Spacing.s)
             ) {
                 item(key = "current") { CurrentImageSection(uiState, wallpaperTarget) }
@@ -310,7 +307,27 @@ fun PlaybackScreen(
                         }
                     }
                 }
+                item(key = "clear-history", contentType = "history-action") {
+                    OutlinedButton(onClick = { resetManualOrder = false; showClearConfirm = true },
+                        enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("清空播放历史") }
+                }
             }
+        }
+        }
+        Column(Modifier.align(Alignment.TopCenter).onSizeChanged { headerHeight = it.height }) {
+            dev.abdus.apps.shimmer.ui.playback.components.PlaybackPageSelector(showPlaybackSettings) { showPlaybackSettings = it }
+            if (uiState.multiReorder.enabled && !showPlaybackSettings) {
+                MultiReorderToolbar(
+                    state = uiState.multiReorder,
+                    busy = busy,
+                    onUp = { viewModel.moveMultiItems(-1) },
+                    onDown = { viewModel.moveMultiItems(1) },
+                    onPosition = { showMultiPosition = true },
+                    onClear = { viewModel.clearMultiSelection() },
+                    onFinish = { viewModel.setMultiReorder(false) },
+                )
+            }
+        }
         }
         }
     }

@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -25,55 +28,38 @@ import dev.abdus.apps.shimmer.ui.theme.Spacing
  *
  * 只有"方向滑动"效果用得到这个设置，但不隐藏——隐藏会让用户以为功能缺失；改为在说明里写清。
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun SlideDirectionCard(
-    selected: SlideDirectionChoice,
-    onSelected: (SlideDirectionChoice) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    BlurredCard(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(Spacing.m),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-        ) {
-            Text(
-                text = "滑动方向",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = "只在过渡效果为“方向滑动”时生效。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            SlideDirectionChoice.entries.forEach { choice ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .selectable(
-                            selected = choice == selected,
-                            role = Role.RadioButton,
-                            onClick = { onSelected(choice) },
-                        )
-                        .padding(vertical = Spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.s),
-                ) {
-                    RadioButton(selected = choice == selected, onClick = null)
-                    Text(
-                        text = choice.label(),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+fun SlideDirectionCard(selected: SlideDirectionChoice, onSelected: (SlideDirectionChoice) -> Unit,
+                       modifier: Modifier = Modifier) {
+    var expanded by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    BlurredCard(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+        Column(Modifier.fillMaxWidth().padding(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            Text("滑动方向", style = MaterialTheme.typography.titleMedium)
+            androidx.compose.material3.ExposedDropdownMenuBox(expanded, { expanded = it }) {
+                androidx.compose.material3.OutlinedTextField(selected.shortLabel(), {}, readOnly = true,
+                    trailingIcon = { androidx.compose.material3.ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+                    modifier = Modifier.fillMaxWidth().menuAnchor())
+                ExposedDropdownMenu(expanded, { expanded = false }) {
+                    SlideDirectionChoice.entries.forEach { choice ->
+                        androidx.compose.material3.DropdownMenuItem(text = { Text(choice.label()) },
+                            leadingIcon = { RadioButton(selected == choice, onClick = null) },
+                            onClick = { onSelected(choice); expanded = false })
+                    }
                 }
             }
+            Text("用于方向滑动过渡", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+private fun SlideDirectionChoice.shortLabel(): String = when(this) {
+    SlideDirectionChoice.LEFT -> "向左"
+    SlideDirectionChoice.RIGHT -> "向右"
+    SlideDirectionChoice.UP -> "向上"
+    SlideDirectionChoice.DOWN -> "向下"
+    else -> label()
 }
 
 /** 与旧 P5 过渡页相同的中文标签。 */

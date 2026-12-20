@@ -205,6 +205,7 @@ open class ShimmerWallpaperService : GLWallpaperService() {
         private val schedule = ScheduleCoordinator.get(this@ShimmerWallpaperService, wallpaperTarget)
         /** Scheduled switch whose playback job is running; its outcome is still owed. */
         private var activeDispatch: ScheduleDispatch? = null
+        private var activePlaybackIsManual = false
         /** Scheduled switch waiting for the running transition, beside [pendingPlaybackDirection]. */
         private var pendingPlaybackDispatch: ScheduleDispatch? = null
         /** At most one already-authenticated native command waits for this Engine's visual transition. */
@@ -325,7 +326,7 @@ open class ShimmerWallpaperService : GLWallpaperService() {
             val shown = cachedImageSet ?: return null
             val uri = currentImageUri ?: return null
             if (shown.id != uri.toString() || surfaceDimensions.width <= 0 || surfaceDimensions.height <= 0) return null
-            val defaults = preferences.getP3Defaults().adaptedTo(shown.sourceWidth, shown.sourceHeight,
+            val defaults = preferences.getP3Defaults(shown.mediaClip != null).adaptedTo(shown.sourceWidth, shown.sourceHeight,
                 surfaceDimensions.width, surfaceDimensions.height)
             return LockEngineEditController.Captured(LiveEditBridge.EditImage(shown.id,
                 shown.sourceWidth, shown.sourceHeight, surfaceDimensions.width, surfaceDimensions.height,
@@ -390,15 +391,69 @@ open class ShimmerWallpaperService : GLWallpaperService() {
             if (wallpaperTarget == WallpaperTarget.LOCK && !isPreview) scope.launch { LockEngineHostRegistry.refresh() }
         }
 
+        private val mediaCompletion = dev.abdus.apps.shimmer.media.MediaCompletionGate()
+        private val mediaSchedulePriority = dev.abdus.apps.shimmer.media.MediaSchedulePriority()
+        @Volatile private var currentMediaState: dev.abdus.apps.shimmer.media.MediaFrameState? = null
+        private fun waitsForMediaEnd(): Boolean {
+            val clip = cachedImageSet?.mediaClip ?: return false
+            return dev.abdus.apps.shimmer.media.MediaSchedulePriority.waits(clip.kind,
+                dev.abdus.apps.shimmer.media.MediaPreferences.advanceOnEnd(this@ShimmerWallpaperService, clip.kind, wallpaperTarget),
+                dev.abdus.apps.shimmer.media.MediaPreferences.playbackMode(this@ShimmerWallpaperService, clip.kind), currentMediaState)
+        }
+        private fun promoteManualPlayback() {
+            mediaSchedulePriority.manual(schedule.latestSequence())?.let { reportSchedule(it, SwitchOutcome.SUPERSEDED, "手势或手动选择优先") }
+            pendingPlaybackDispatch?.let { reportSchedule(it, SwitchOutcome.SUPERSEDED, "手势优先"); pendingPlaybackDirection = null }
+            parkedDispatch?.let { reportSchedule(it, SwitchOutcome.SUPERSEDED, "手势优先") }
+            pendingPlaybackDirection = null
+            pendingGuidePractice = null
+            pendingSelectedImageId = null
+            selectionIntentToken = Any()
+        }
+
+
         override fun onMediaFrameState(imageId: String, presentationToken: Any, state: dev.abdus.apps.shimmer.media.MediaFrameState?) {
             val set = cachedImageSet ?: return
             if (isPreview || set !== presentationToken || set.id != imageId) return
+            currentMediaState = state
+            if (mediaSchedulePriority.hasHeld && state != dev.abdus.apps.shimmer.media.MediaFrameState.WAITING_NEXT) scope.launch {
+                if (cachedImageSet === presentationToken && !waitsForMediaEnd() && !editHold.holding &&
+                    engineVisible && rendererReady && imageCycleJob?.isActive != true && schedule.isMediaExecutor(diagnosticId)) {
+                    mediaSchedulePriority.take(presentationToken)?.let { startPlayback(PlaybackDirection.NEXT, it) }
+                }
+            }
             val entry = dev.abdus.apps.shimmer.media.MediaPlaybackStatus.Entry(
                 set.mediaClip?.kind ?: dev.abdus.apps.shimmer.media.MediaKind.IMAGE, state)
             val store = dev.abdus.apps.shimmer.media.MediaPlaybackStatus
             if (store.states.value[wallpaperTarget] != entry) {
                 store.record(wallpaperTarget, entry)
                 P0Diagnostics.event(diagnosticId, "P11_MEDIA_PRESENTED", "kind=${entry.kind} state=${state ?: "IMAGE"}")
+            }
+        }
+
+        override fun onMediaPlaybackCompleted(imageId: String, presentationToken: Any, isCurrent: () -> Boolean, loop: Boolean) {
+            val set = cachedImageSet ?: return
+            if (isPreview || set !== presentationToken || set.id != imageId) return
+            if (isCurrent()) {
+                val epoch = presentationEpoch.get()
+                scope.launch {
+                    val kind = set.mediaClip?.kind ?: return@launch
+                    val ready = isCurrent() && diagnosticAlive && !isPreview && routeAllowed && engineVisible && rendererReady &&
+                        presentationEpoch.get() == epoch && !editHold.holding && nativeLockRequest == null &&
+                        imageCycleJob?.isActive != true && imageLoadingJob?.isActive != true &&
+                        pendingPlaybackDirection == null && pendingSelectedImageId == null &&
+                        schedule.isMediaExecutor(diagnosticId, respectPause = !loop) &&
+                        (loop || dev.abdus.apps.shimmer.media.MediaPreferences.advanceOnEnd(this@ShimmerWallpaperService, kind, wallpaperTarget)) &&
+                        dev.abdus.apps.shimmer.media.MediaPreferences.playbackMode(this@ShimmerWallpaperService, kind) != dev.abdus.apps.shimmer.media.MotionMode.STILL
+                    if (mediaCompletion.claim(isCurrent, isCurrent, ready && cachedImageSet === presentationToken)) {
+                        P0Diagnostics.event(diagnosticId, "P11_MEDIA_NEXT", "kind=$kind")
+                        // Main.immediate starts the request before a competing completion can claim it.
+                        if (loop) {
+                            val settings = dev.abdus.apps.shimmer.media.MediaLoopPreferences.load(this@ShimmerWallpaperService, kind, wallpaperTarget)
+                            val spec = transitionPlanner.plan(settings, PlaybackDirection.NEXT, sameImage = false, staticMode = preferences.isP2StaticTestMode())
+                            queueEvent { renderer?.restartMediaLoop(set, spec, isCurrent) }
+                        } else startPlayback(PlaybackDirection.NEXT, mediaSchedulePriority.take(presentationToken), mediaCompletionAdvance = true)
+                    }
+                }
             }
         }
 
@@ -509,6 +564,7 @@ open class ShimmerWallpaperService : GLWallpaperService() {
         private val preferenceListener =
             SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
                 if (key != null && key in WallpaperPreferences.P3_DEFAULT_KEYS) {
+                    syncRendererSettings(key)
                     refreshDisplayedTransform()
                 } else if (key == WallpaperPreferences.KEY_DISABLED_IMAGES) {
                     refreshPlaybackStateFromSnapshot()
@@ -647,6 +703,17 @@ open class ShimmerWallpaperService : GLWallpaperService() {
             if (!rendererReady) return
 
             val syncEverything = key == null
+            if (key == null || key == WallpaperPreferences.KEY_P3_AUTO_COPY || key == WallpaperPreferences.KEY_P3_COPY_COUNT || key in WallpaperPreferences.P3_DEFAULT_KEYS) {
+                val enabled = preferences.autoCopyEnabled()
+                val images = preferences.getP3Defaults().smartFit
+                val moving = preferences.getP3Defaults(true).smartFit
+                val extra = preferences.autoCopyCount()
+                queueEvent { r.setAutoCopy(enabled, images, moving, extra) }
+            }
+            if (key == null || key == WallpaperPreferences.KEY_P3_FILL_SAMPLING) {
+                val sampling = preferences.getP3FillSampling()
+                queueEvent { r.setFillSampling(sampling) }
+            }
             val staticTestMode = preferences.isP2StaticTestMode()
 
             if (key == WallpaperPreferences.KEY_GESTURE_SETTINGS) {
@@ -894,12 +961,12 @@ open class ShimmerWallpaperService : GLWallpaperService() {
                 // Restore, sync, reblur and direct set reach an image without a playback step.
                 val defaults = preferences.getP3Defaults()
                 val resolved = resolveDisplayPlacement(uri.toString())
-                val adaptFit = TransformResolution.smartFitApplies(resolved, defaults)
+                val adaptFit = TransformResolution.smartFitApplies(resolved, defaults.copy(smartFit = defaults.smartFit || preferences.getP3Defaults(true).smartFit))
                 val newSet = decodeImage(uri, resolved.transform, adaptFit)
 
                 if (isActive && engineVisible && rendererReady && generation == loadGeneration && newSet != null) {
                     val adapted = TransformResolution.adaptFit(
-                        resolved, defaults, newSet.sourceWidth, newSet.sourceHeight,
+                        resolved, preferences.getP3Defaults(newSet.mediaClip != null), newSet.sourceWidth, newSet.sourceHeight,
                         surfaceDimensions.width, surfaceDimensions.height
                     )
                     updateActiveImageSet(newSet, uri, adapted.transform)
@@ -946,11 +1013,11 @@ open class ShimmerWallpaperService : GLWallpaperService() {
             imageLoadingJob = scope.launch {
                 val defaults = preferences.getP3Defaults()
                 val resolved = resolveDisplayPlacement(ImageLoader.DEFAULT_IMAGE_ID)
-                val adaptFit = TransformResolution.smartFitApplies(resolved, defaults)
+                val adaptFit = TransformResolution.smartFitApplies(resolved, defaults.copy(smartFit = defaults.smartFit || preferences.getP3Defaults(true).smartFit))
                 val newSet = decodeImage(null, resolved.transform, adaptFit)
                 if (isActive && engineVisible && rendererReady && generation == loadGeneration && newSet != null) {
                     val adapted = TransformResolution.adaptFit(
-                        resolved, defaults, newSet.sourceWidth, newSet.sourceHeight,
+                        resolved, preferences.getP3Defaults(newSet.mediaClip != null), newSet.sourceWidth, newSet.sourceHeight,
                         surfaceDimensions.width, surfaceDimensions.height
                     )
                     updateActiveImageSet(newSet, null, adapted.transform)
@@ -972,6 +1039,8 @@ open class ShimmerWallpaperService : GLWallpaperService() {
                 return
             }
             val oldSet = cachedImageSet
+            mediaSchedulePriority.clear()?.let { reportSchedule(it, SwitchOutcome.SUPERSEDED, "当前画面已更新") }
+            currentMediaState = newSet.mediaClip?.let { dev.abdus.apps.shimmer.media.MediaFrameState.PREPARING }
             cachedImageSet = newSet
             if (!isPreview) dev.abdus.apps.shimmer.media.MediaPlaybackStatus.record(wallpaperTarget,
                 dev.abdus.apps.shimmer.media.MediaPlaybackStatus.Entry(
@@ -1016,12 +1085,13 @@ open class ShimmerWallpaperService : GLWallpaperService() {
                 dispatch?.let { reportSchedule(it, SwitchOutcome.DROPPED, "系统目标不匹配") }
                 return
             }
+            if (dispatch == null) promoteManualPlayback()
             selectionIntentToken = Any()
             pendingSelectedImageId = null
             // Start at the business request, not when Main eventually starts its coroutine.
             val timing = PlaybackStepTiming(SystemClock::elapsedRealtimeNanos)
             val work = PlaybackWorkEvidence(PlaybackWorkScope.NORMAL)
-            scope.launch { startPlayback(direction, dispatch, timing, work = work, practice = practice) }.invokeOnCompletion { failure ->
+            scope.launch { startPlayback(direction, dispatch, timing, work = work, practice = practice, manualVisualOverride = dispatch == null) }.invokeOnCompletion { failure ->
                 if (failure != null) reportPlaybackTiming(timing, direction, dispatch, work,
                     if (failure is CancellationException) PlaybackTimingResult.CANCELLED else PlaybackTimingResult.ERROR)
             }
@@ -1063,7 +1133,10 @@ open class ShimmerWallpaperService : GLWallpaperService() {
             work: PlaybackWorkEvidence = PlaybackWorkEvidence(if (selectedImageId == null) PlaybackWorkScope.NORMAL else PlaybackWorkScope.SELECTED),
             lockRequest: NativeLockRequest? = null,
             practice: dev.abdus.apps.shimmer.ui.onboarding.GuidePracticeTicket? = null,
+            manualVisualOverride: Boolean = false,
+            mediaCompletionAdvance: Boolean = false,
         ) {
+            if (lockRequest != null || selectedImageId != null) promoteManualPlayback()
             if (lockRequest == null) nativeLockRequest?.let { finishNativeLock(it, "CANCELLED") }
             if (selectedImageId != null) timing.markSelected()
             if (!routeAllowed || (lockRequest != null && !lockRequestAuthorization(lockRequest.id))) {
@@ -1106,7 +1179,9 @@ open class ShimmerWallpaperService : GLWallpaperService() {
                     if (direction == PlaybackDirection.NEXT) P0GestureMachine.DOUBLE_NEXT else P0GestureMachine.TRIPLE_PREV,
                     cachedImageSet?.id)
             }
-            if (!sourceRestoreOnly && renderer?.isAnimating() == true) {
+            activePlaybackIsManual = lockRequest != null || selectedImageId != null ||
+                (dispatch == null && !mediaCompletionAdvance && !sourceRestoreOnly)
+            if (!sourceRestoreOnly && renderer?.isAnimating() == true && !manualVisualOverride && lockRequest == null && selectedImageId == null) {
                 if (selectedImageId != null) {
                     pendingSelectedImageId = selectedImageId
                     reportPlaybackTiming(timing, direction, dispatch, work, PlaybackTimingResult.DEFERRED_TRANSITION)
@@ -1153,7 +1228,7 @@ open class ShimmerWallpaperService : GLWallpaperService() {
                     timing.catalog(items.size)
                     if (dispatch != null) {
                         // Rule changes and a fixed single image do not force a switch.
-                        ScheduledSwitchPolicy.decide(dispatch, items.map { it.id }, currentImageUri?.toString())?.let { skip ->
+                        ScheduledSwitchPolicy.decide(dispatch, items.map { it.id }, currentImageUri?.toString(), mediaCompletionAdvance)?.let { skip ->
                             settle(skip, "目录 ${items.size} 张")
                             timingResult = PlaybackTimingResult.POLICY_SKIP
                             return@launch
@@ -1187,7 +1262,7 @@ open class ShimmerWallpaperService : GLWallpaperService() {
                                     defaults = defaults,
                                     previousDisplayed = previousDisplayed,
                                 )
-                                val adaptFit = TransformResolution.smartFitApplies(placement, defaults)
+                                val adaptFit = TransformResolution.smartFitApplies(placement, defaults.copy(smartFit = defaults.smartFit || preferences.getP3Defaults(true).smartFit))
                                 timing.measure(PlaybackTimingStage.IMAGE_LOAD) {
                                     decodeImage(Uri.parse(item.id), placement.transform, adaptFit)
                                 }.also {
@@ -1197,7 +1272,7 @@ open class ShimmerWallpaperService : GLWallpaperService() {
                                     }
                                 }?.let { imageSet ->
                                     val fitted = TransformResolution.fitInherited(placement, imageSet.sourceWidth, imageSet.sourceHeight, viewport.width, viewport.height)
-                                    val adapted = TransformResolution.adaptFit(fitted, defaults, imageSet.sourceWidth, imageSet.sourceHeight, viewport.width, viewport.height)
+                                    val adapted = TransformResolution.adaptFit(fitted, preferences.getP3Defaults(imageSet.mediaClip != null), imageSet.sourceWidth, imageSet.sourceHeight, viewport.width, viewport.height)
                                     imageSet to adapted
                                 }
                             }
@@ -1280,11 +1355,11 @@ open class ShimmerWallpaperService : GLWallpaperService() {
                                 }
                                 timingResult = PlaybackTimingResult.COMMITTED
                                 // Reported before the next suspension, so a late cancel cannot undo it.
-                                if (dispatch != null && !outcome.sourceRestored) {
+                                if (dispatch != null && (!outcome.sourceRestored || mediaCompletionAdvance)) {
                                     if (activeDispatch === dispatch) activeDispatch = null
                                     P0Diagnostics.event(diagnosticId, "P4_COMMIT", "seq=${dispatch.seq} items=${items.size}")
                                     schedule.onCommitted(diagnosticId, dispatch.seq, items.size)
-                                } else if (!isPreview && !outcome.sourceRestored) {
+                                } else if (!isPreview && (!outcome.sourceRestored || mediaCompletionAdvance)) {
                                     schedule.onManualCommit(diagnosticId, "手动切换（${if (direction == PlaybackDirection.NEXT) "下一张" else "上一张"}）")
                                 }
                                 if (!isPreview) folderRepository.commitImageShown(outcome.uri)
@@ -1293,7 +1368,7 @@ open class ShimmerWallpaperService : GLWallpaperService() {
                                         "automatic=$sourceRestoreOnly items=${items.size}")
                                 }
                                 restoreFollowUp = sourceRestoreFollowUp(direction, outcome.sourceRestored,
-                                    sourceRestoreOnly, generation, loadGeneration, isActive, engineVisible, rendererReady)
+                                    sourceRestoreOnly || mediaCompletionAdvance, generation, loadGeneration, isActive, engineVisible, rendererReady)
                             }
                             timingResult = PlaybackTimingResult.COMMITTED
                         }
@@ -1370,6 +1445,7 @@ open class ShimmerWallpaperService : GLWallpaperService() {
 
         /** Reports a non-commit result of [dispatch] and forgets it wherever it waits. */
         private fun reportSchedule(dispatch: ScheduleDispatch, outcome: SwitchOutcome, detail: String = "") {
+            if (outcome != SwitchOutcome.HELD_MEDIA && outcome != SwitchOutcome.HELD_EDIT) mediaSchedulePriority.forget(dispatch)
             if (activeDispatch === dispatch) activeDispatch = null
             if (pendingPlaybackDispatch === dispatch) pendingPlaybackDispatch = null
             if (parkedDispatch === dispatch) parkedDispatch = null
@@ -1384,6 +1460,28 @@ open class ShimmerWallpaperService : GLWallpaperService() {
                 reportSchedule(dispatch, SwitchOutcome.DROPPED, "系统目标不匹配")
                 return
             }
+            val lockPriority = dev.abdus.apps.shimmer.media.MediaSchedulePriority.isLockSwitch(dispatch)
+            val busyPlayback = (imageCycleJob?.isActive == true && activeDispatch == null) ||
+                (pendingPlaybackDirection != null && pendingPlaybackDispatch == null)
+            if (!mediaSchedulePriority.admits(dispatch) || (busyPlayback && (!lockPriority || activePlaybackIsManual)) || nativeLockRequest != null) {
+                reportSchedule(dispatch, SwitchOutcome.SUPERSEDED, "手势或媒体完成切换优先")
+                return
+            }
+            if (!lockPriority && waitsForMediaEnd()) {
+                val token = cachedImageSet ?: return
+                mediaSchedulePriority.hold(token, dispatch)?.takeIf { it.seq != dispatch.seq }?.let {
+                    reportSchedule(it, SwitchOutcome.SUPERSEDED, "合并到媒体完成后的同一次切换")
+                }
+                reportSchedule(dispatch, SwitchOutcome.HELD_MEDIA, "等待当前动态媒体播完")
+                return
+            }
+            if (lockPriority) {
+                mediaSchedulePriority.clear()?.let { reportSchedule(it, SwitchOutcome.SUPERSEDED, "锁屏切换优先") }
+                pendingPlaybackDispatch?.takeIf { it !== dispatch }?.let { reportSchedule(it, SwitchOutcome.SUPERSEDED, "锁屏切换优先") }
+                pendingPlaybackDirection = null
+                pendingGuidePractice = null
+                pendingPlaybackDispatch = null
+            }
             selectionIntentToken = Any()
             pendingSelectedImageId = null
             P0Diagnostics.event(diagnosticId, "P4_DISPATCH", "seq=${dispatch.seq} reasons=${dispatch.reasons.sorted()}")
@@ -1393,10 +1491,11 @@ open class ShimmerWallpaperService : GLWallpaperService() {
                 parkedDispatch = dispatch
                 return
             }
-            startPlayback(PlaybackDirection.NEXT, dispatch)
+            startPlayback(PlaybackDirection.NEXT, dispatch, manualVisualOverride = lockPriority)
         }
 
         override fun onScheduleCatalogChanged() {
+            if (waitsForMediaEnd() || (imageCycleJob?.isActive == true && activeDispatch == null) || pendingNativeLockRequest != null) { catalogRefreshDemand.requestFull(); return }
             if (rendererReady) refreshPlaybackStateFromSnapshot()
         }
 
@@ -1495,6 +1594,7 @@ open class ShimmerWallpaperService : GLWallpaperService() {
             if (!visible) {
                 rememberSelectedImageForLifecycle()
                 renderer?.markHidden()
+                mediaSchedulePriority.clear()?.let { reportSchedule(it, SwitchOutcome.CANCELLED, "等待媒体时进入不可见") }
                 loadGeneration++
                 cancelPlaybackStep(SwitchOutcome.CANCELLED)
                 imageLoadingJob?.cancel()
@@ -1681,7 +1781,7 @@ open class ShimmerWallpaperService : GLWallpaperService() {
                 val defaults = preferences.getP3Defaults()
                 val resolved = resolveDisplayPlacement(shown.id)
                 val adapted = TransformResolution.adaptFit(
-                    resolved, defaults, shown.sourceWidth, shown.sourceHeight,
+                    resolved, preferences.getP3Defaults(shown.mediaClip != null), shown.sourceWidth, shown.sourceHeight,
                     surfaceDimensions.width, surfaceDimensions.height
                 )
                 val transform = adapted.transform
@@ -1696,6 +1796,7 @@ open class ShimmerWallpaperService : GLWallpaperService() {
         private fun openEditor() = openEditor(null)
 
         private fun openEditor(practiceSession: String?) {
+            promoteManualPlayback()
             if (routeAllowed && !isPreview && wallpaperTarget == WallpaperTarget.LOCK) {
                 LockEditorBridge.launch(this@ShimmerWallpaperService, diagnosticId, practiceSession)
                 return
@@ -1898,10 +1999,10 @@ open class ShimmerWallpaperService : GLWallpaperService() {
                                         defaults = defaults,
                                         previousDisplayed = null,
                                     )
-                                    val adaptFit = TransformResolution.smartFitApplies(placement, defaults)
+                                    val adaptFit = TransformResolution.smartFitApplies(placement, defaults.copy(smartFit = defaults.smartFit || preferences.getP3Defaults(true).smartFit))
                                     decodeImage(Uri.parse(item.id), placement.transform, adaptFit)?.let { imageSet ->
                                         val fitted = TransformResolution.fitInherited(placement, imageSet.sourceWidth, imageSet.sourceHeight, viewport.width, viewport.height)
-                                        val adapted = TransformResolution.adaptFit(fitted, defaults, imageSet.sourceWidth, imageSet.sourceHeight, viewport.width, viewport.height)
+                                        val adapted = TransformResolution.adaptFit(fitted, preferences.getP3Defaults(imageSet.mediaClip != null), imageSet.sourceWidth, imageSet.sourceHeight, viewport.width, viewport.height)
                                         imageSet to adapted
                                     }
                                 }
@@ -2230,7 +2331,7 @@ open class ShimmerWallpaperService : GLWallpaperService() {
             P0Diagnostics.unregisterEngine(diagnosticId)
             LiveEditBridge.unregister(diagnosticId)
             // Owed scheduled switches end here; after unregistering, this Engine reports nothing.
-            listOfNotNull(activeDispatch, pendingPlaybackDispatch, parkedDispatch)
+            listOfNotNull(activeDispatch, pendingPlaybackDispatch, parkedDispatch, mediaSchedulePriority.clear())
                 .forEach { reportSchedule(it, SwitchOutcome.CANCELLED, "Engine 已销毁") }
             (editHold.deferredSwitch as? HeldAction.Step)?.dispatch
                 ?.let { reportSchedule(it, SwitchOutcome.CANCELLED, "Engine 已销毁") }

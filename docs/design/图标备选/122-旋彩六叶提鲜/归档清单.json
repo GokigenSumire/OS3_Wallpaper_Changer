@@ -1,0 +1,45 @@
+{
+  "versionCode": 122,
+  "files": [
+    {
+      "path": "drawable/ic_launcher_background.xml",
+      "sha256": "695C5EAF5A2108E7F1F3F7D82A88DAD7CF1B67F6246F61CF12FBDC38D1AEBEE9"
+    },
+    {
+      "path": "drawable/ic_launcher_foreground.xml",
+      "sha256": "F62C937E53CE6A9420FEF5177158DA1A70EADFA700103B1504CCDA318077101F"
+    },
+    {
+      "path": "drawable/ic_launcher_monochrome.xml",
+      "sha256": "E2A775E302F466CA4D7D8E571BD3157CE5183C8D282D2823F3813A400796758F"
+    },
+    {
+      "path": "drawable/shimmer.xml",
+      "sha256": "12C756004BA729A1224007FB04A147AB6597BD38C333234F8254D9B41D30CF3F"
+    },
+    {
+      "path": "mipmap-anydpi/ic_launcher.xml",
+      "sha256": "58B11FB65793CB4F8C66EADA0283825EC37978F96F0A5E51C58C222E37AFFD46"
+    },
+    {
+      "path": "mipmap-anydpi/ic_launcher_round.xml",
+      "sha256": "58B11FB65793CB4F8C66EADA0283825EC37978F96F0A5E51C58C222E37AFFD46"
+    },
+    {
+      "path": "mipmap-anydpi-v26/ic_launcher.xml",
+      "sha256": "E05482B84135BE27EE4D278334B57F100BCCCFC818D87CE5F3BBCC1DA78FC50F"
+    },
+    {
+      "path": "mipmap-anydpi-v26/ic_launcher_round.xml",
+      "sha256": "E05482B84135BE27EE4D278334B57F100BCCCFC818D87CE5F3BBCC1DA78FC50F"
+    },
+    {
+      "path": "mipmap-anydpi-v33/ic_launcher.xml",
+      "sha256": "0C4F06BC9D418CCB0FFD9F9B893D5C3999FDEA5CF6AD30C230892118136D2A5B"
+    },
+    {
+      "path": "mipmap-anydpi-v33/ic_launcher_round.xml",
+      "sha256": "0C4F06BC9D418CCB0FFD9F9B893D5C3999FDEA5CF6AD30C230892118136D2A5B"
+    }
+  ]
+}

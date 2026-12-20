@@ -1,0 +1,26 @@
+{
+  "status": "WAITING_DEVICE",
+  "candidateId": "P11-20261117T025146858Z",
+  "apkSha256": "1E120293DA00B9CC386C09C5B1D5CA4B0CA464E1F23DC7B90816AD5DE83623E1",
+  "sameApkAsFirstDelivery": true,
+  "unitTests": {
+    "Debug": 2495,
+    "Release": "NOT_RUN"
+  },
+  "lintWarnings": {
+    "Debug": 190,
+    "Release": "NOT_RUN"
+  },
+  "executedTasks": 81,
+  "candidateGate": "29/29 PASS",
+  "wiringChecks": 202,
+  "negativeFixtures": 231,
+  "publicGateFixtures": 50,
+  "sourceStable": true,
+  "instrumentation": "NOT_RUN",
+  "device": "NOT_RUN",
+  "validationDate": "2026-11-17",
+  "gitSyncDate": "2026-12-20",
+  "buildRerunDuringGitSync": false,
+  "frozenSourceMatchesWorkingTree": true
+}

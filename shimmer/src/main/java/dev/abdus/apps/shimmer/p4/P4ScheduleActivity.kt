@@ -172,9 +172,7 @@ class P4ScheduleActivity : ComponentActivity() {
 
     private fun addLockSection() {
         settingsBox.addView(label("锁屏、熄屏与解锁", 18f))
-        settingsBox.addView(toggle("锁屏后切换（下一次可见时）", settings.onLock) { save(settings.copy(onLock = it)) })
-        settingsBox.addView(toggle("熄屏后切换（下一次可见时）", settings.onScreenOff) { save(settings.copy(onScreenOff = it)) })
-        settingsBox.addView(toggle("解锁时切换", settings.onUnlock) { save(settings.copy(onUnlock = it)) })
+        settingsBox.addView(toggle("锁屏切换", settings.lockCycleActive) { save(settings.copy(lockCycleEnabled = it, onLock = true, onScreenOff = true, onUnlock = true)) })
         settingsBox.addView(label(
             "从熄屏到解锁为一个锁屏周期，三项合计每个周期至多切换一次；周期内已发生任何切换（包括间隔、每日定时和手动），之后的锁屏、熄屏、解锁不再切换。",
         ))

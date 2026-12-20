@@ -100,7 +100,15 @@ data class ScheduleSettings(
     val onUnlock: Boolean = false,
     val dailyTimes: List<DailyTime> = emptyList(),
     val rules: List<PlaybackRule> = emptyList(),
-)
+    /** Null keeps pre-126 trigger settings effective without migration. */
+    val lockCycleEnabled: Boolean? = null,
+) {
+    val lockCycleActive: Boolean get() = lockCycleEnabled ?: (onLock || onScreenOff || onUnlock)
+    fun withLockCycleEnabled(enabled: Boolean): ScheduleSettings =
+        if (enabled && !onLock && !onScreenOff && !onUnlock)
+            copy(lockCycleEnabled = true, onLock = true, onScreenOff = true, onUnlock = true)
+        else copy(lockCycleEnabled = enabled)
+}
 
 @Serializable
 enum class ScheduleReason(val label: String) {
@@ -168,6 +176,8 @@ enum class SwitchOutcome(val retry: Boolean = false) {
     DROPPED_EDIT,
     /** Held by the editor; replayed once when editing ends. */
     HELD_EDIT,
+    /** Media completion wins over ordinary interval and calendar dues; lock-cycle triggers preempt it. */
+    HELD_MEDIA,
     /** A manual gesture replaced the scheduled switch. */
     SUPERSEDED,
     DROPPED(retry = true),
