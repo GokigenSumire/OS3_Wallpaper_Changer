@@ -33,6 +33,9 @@ class ScheduleMachine(settings: ScheduleSettings, state: ScheduleState) {
 
     var visible = false
         private set
+    /** REAR carousel policy pause: suppresses every automatic switch and never accumulates interval. */
+    var blocked = false
+        private set
     private var started = false
     private var visibleSince: Long? = null
     private var invisibleSince: Long? = null
@@ -101,12 +104,35 @@ class ScheduleMachine(settings: ScheduleSettings, state: ScheduleState) {
         return step(now)
     }
 
+    /**
+     * Policy pause used by REAR AOD/display rules. While blocked, all automatic triggers are
+     * consumed without dispatch and nothing is left pending. Resuming starts a full interval.
+     */
+    fun onCarouselBlocked(paused: Boolean, now: ScheduleNow, detail: String = ""): ScheduleEffects {
+        begin(now)
+        if (blocked == paused) return ScheduleEffects.NONE
+        foldVisible(now)
+        blocked = paused
+        if (paused) {
+            state = state.copy(
+                pending = emptySet(), pendingCycle = null,
+                awayOpen = false, lockConfirmed = false, windowSwitched = false,
+            )
+            log(now, EventKind.POLICY, detail = detail.ifBlank { "轮播策略暂停" })
+            return ScheduleEffects.NONE
+        }
+        state = state.copy(dailyGuardWall = maxOf(state.dailyGuardWall, now.wall))
+        resetInterval(now)
+        log(now, EventKind.POLICY, detail = detail.ifBlank { "轮播策略恢复，间隔重新计时" })
+        return step(now)
+    }
+
     fun onScreenOff(now: ScheduleNow): ScheduleEffects {
         begin(now)
         // Rapid double presses: a late SCREEN_OFF may land after its cycle already ended.
         val late = !state.awayOpen && now.interactive && !now.locked && recentEdge(now)
         log(now, EventKind.SCREEN_OFF, detail = deviceText(now) + if (late) "，迟到的熄屏广播，忽略" else "")
-        if (!late && !state.awayOpen) openWindow(now, "熄屏")
+        if (!blocked && !late && !state.awayOpen) openWindow(now, "熄屏")
         return step(now)
     }
 
@@ -258,14 +284,20 @@ class ScheduleMachine(settings: ScheduleSettings, state: ScheduleState) {
         detectClockJump(now)
         syncInterval(now)
         prunePending()
-        updateCycle(now)
+        if (!blocked) updateCycle(now)
         val dues = mutableListOf<Due>()
         val refresh = ruleDue(now, dues)
         intervalDue(now, dues)
         dailyDue(now, dues)
         measurable = true
-        val effects = emit(now, dues, armedLockReasons() + extra, cycleHint)
-        if (state.awayOpen && visible && now.interactive && !now.locked) closeWindow(now, "可见且未锁定")
+        val effects = if (blocked) {
+            // Daily/rule keys are still advanced so paused occurrences never replay on resume.
+            state = state.copy(pending = emptySet(), pendingCycle = null)
+            ScheduleEffects.NONE
+        } else {
+            emit(now, dues, armedLockReasons() + extra, cycleHint)
+        }
+        if (!blocked && state.awayOpen && visible && now.interactive && !now.locked) closeWindow(now, "可见且未锁定")
         return if (refresh) effects.copy(refreshCatalog = true) else effects
     }
 
@@ -346,6 +378,10 @@ class ScheduleMachine(settings: ScheduleSettings, state: ScheduleState) {
     }
 
     private fun emit(now: ScheduleNow, dues: List<Due>, extra: Set<ScheduleReason>, cycleHint: Long?): ScheduleEffects {
+        if (blocked) {
+            state = state.copy(pending = emptySet(), pendingCycle = null)
+            return ScheduleEffects.NONE
+        }
         val fresh = dues.map { it.reason }.toSet() + extra
         if (settings.pauseAll) {
             if (fresh.isEmpty() && state.pending.isEmpty()) return ScheduleEffects.NONE
@@ -455,7 +491,7 @@ class ScheduleMachine(settings: ScheduleSettings, state: ScheduleState) {
     // ---- Interval ----------------------------------------------------------------------------
 
     private fun intervalRunning(): Boolean =
-        settings.interval.enabled && settings.interval.valid && !settings.pauseAll
+        settings.interval.enabled && settings.interval.valid && !settings.pauseAll && !blocked
 
     private fun intervalKey(): String = with(settings.interval) { "$enabled/$millis/$clock/${settings.pauseAll}" }
 
@@ -496,6 +532,7 @@ class ScheduleMachine(settings: ScheduleSettings, state: ScheduleState) {
      * fallback in case `SCREEN_OFF` is late. Otherwise null: no timer while nothing is visible.
      */
     fun nextCheckDelay(now: ScheduleNow): Long? {
+        if (blocked) return null
         if (!visible) {
             val since = invisibleSince ?: return null
             if (state.awayOpen || now.elapsed - since > FALLBACK_POLL_WINDOW_MILLIS) return null
@@ -516,6 +553,7 @@ class ScheduleMachine(settings: ScheduleSettings, state: ScheduleState) {
         val s = state
         val active = ScheduleRules.activeRules(settings, Instant.ofEpochMilli(now.wall), now.zone)
         val interval = when {
+            blocked -> "已暂停（策略）"
             settings.pauseAll -> "已暂停"
             !settings.interval.enabled -> "关闭"
             !settings.interval.valid -> "设置无效"
@@ -529,7 +567,11 @@ class ScheduleMachine(settings: ScheduleSettings, state: ScheduleState) {
             "无（上一个为第 ${s.cycleId} 个，调度提交 ${s.cycleCommits} 次）"
         }
         return listOf(
-            "调度：" + if (settings.pauseAll) "已暂停全部调度" else "运行中",
+            "调度：" + when {
+                blocked -> "策略暂停"
+                settings.pauseAll -> "已暂停全部调度"
+                else -> "运行中"
+            },
             "壁纸可见：" + (if (visible) "是" else "否") + "；" + deviceText(now),
             "间隔：$interval",
             "锁屏周期：$cycle",

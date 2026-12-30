@@ -58,10 +58,12 @@ import dev.abdus.apps.shimmer.ui.playback.PlaybackScreen
 import dev.abdus.apps.shimmer.ui.settings.SettingsScreen
 import dev.abdus.apps.shimmer.ui.theme.Spacing
 import dev.abdus.apps.shimmer.p10.WallpaperTarget
+import dev.abdus.apps.shimmer.rear.RearDeviceSupport
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -84,22 +86,33 @@ fun MainNavigation(
     val entry = dev.abdus.apps.shimmer.p0.LocalMainEntry.current
     var selectedRoute by rememberSaveable { mutableStateOf(entry.route) }
     var selectedTargetName by rememberSaveable { mutableStateOf(WallpaperTarget.HOME.name) }
-    val requestedTarget = WallpaperTargetUi.restoreTarget(selectedTargetName)
+    val context = LocalContext.current
+    val supportedTargets = remember(context) { WallpaperTargetUi.supportedTargets(RearDeviceSupport.isSupported(context)) }
+    val hiddenTargets = LocalAppearanceSettings.current.hiddenWallpaperTargets
+    val visibleTargets = remember(supportedTargets, hiddenTargets) { WallpaperTargetUi.visibleTargets(supportedTargets, hiddenTargets) }
+    val requestedTarget = WallpaperTargetUi.resolveTarget(selectedTargetName, visibleTargets)
+    SideEffect {
+        if (visibleTargets.none { it.name == selectedTargetName }) selectedTargetName = requestedTarget.name
+    }
     var displayedTargetName by rememberSaveable { mutableStateOf(selectedTargetName) }
-    val wallpaperTarget = WallpaperTargetUi.restoreTarget(displayedTargetName)
+    val displayedTarget = WallpaperTargetUi.restoreTarget(displayedTargetName)
+    val wallpaperTarget = displayedTarget.takeIf { it in visibleTargets } ?: requestedTarget
     val targetAlpha = remember { Animatable(1f) }
     val requests = remember { TargetTransitionRequests(requestedTarget) }
     val targetTicket = requests.select(requestedTarget)
-    val targetProgress = animateFloatAsState(requestedTarget.ordinal.toFloat(),
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-        label = "navigation-target-pill")
+    val targetProgress = key(visibleTargets) {
+        animateFloatAsState(visibleTargets.indexOf(requestedTarget).toFloat(),
+            animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+            label = "navigation-target-pill")
+    }
     val targetBlocked by remember(requestedTarget, wallpaperTarget) {
         derivedStateOf { requestedTarget != wallpaperTarget || targetAlpha.isRunning || targetAlpha.value < 1f }
     }
     val targetAlphaState = remember { targetAlpha.asState() }
-    LaunchedEffect(targetTicket) {
-        if (requestedTarget != WallpaperTargetUi.restoreTarget(displayedTargetName)) {
-            targetAlpha.animateTo(0f, tween(90))
+    LaunchedEffect(targetTicket, visibleTargets) {
+        if (displayedTarget != requestedTarget) {
+            if (displayedTarget in visibleTargets) targetAlpha.animateTo(0f, tween(90))
+            else targetAlpha.snapTo(0f)
             if (!requests.isCurrent(targetTicket)) return@LaunchedEffect
             displayedTargetName = requestedTarget.name
         }
@@ -112,6 +125,12 @@ fun MainNavigation(
         selectedRoute = request.route
         if (request.userAction) guide?.routeSelected(request.route)
         guide?.navigationHandled(request)
+    }
+    // 三手势练习依赖系统动态壁纸引擎。背屏没有此引擎，重开引导时使用桌面。
+    LaunchedEffect(guide?.progress?.active, visibleTargets) {
+        if (guide?.progress?.active == true && requestedTarget == WallpaperTarget.REAR) {
+            visibleTargets.firstOrNull { it != WallpaperTarget.REAR }?.let { selectedTargetName = it.name }
+        }
     }
     SideEffect { guide?.observeContext(requestedTarget.name) }
     // P9：动画切页会移除离开的页面，按路由保存列表位置、偏移和页面 rememberSaveable 状态。
@@ -128,9 +147,11 @@ fun MainNavigation(
     val backdropFrame = rememberBackdropFrame(wallpaperTarget)
 
     androidx.compose.runtime.CompositionLocalProvider(
-        LocalWallpaperHeader provides WallpaperHeaderState(requestedTarget) {
-            selectedTargetName = it.name
-            guide?.targetSelected(it.name)
+        LocalWallpaperHeader provides WallpaperHeaderState(requestedTarget, visibleTargets, supportedTargets) {
+            if (it in visibleTargets && (it != WallpaperTarget.REAR || guide?.progress?.active != true)) {
+                selectedTargetName = it.name
+                guide?.targetSelected(it.name)
+            }
         },
         LocalWallpaperPillProgress provides targetProgress,
         LocalTargetContentTransition provides TargetContentTransition(blocked = targetBlocked, animatedAlpha = targetAlphaState),
@@ -200,7 +221,8 @@ fun MainNavigation(
                         // 只在滑动可用的悬浮形态加过渡：贴边形态仍是即时切换，与版本 34 一致，
                         // 也避免与 TabPredictiveBack 的返回预览动画叠加成两层位移。
                         TabContentTransition(targetIndex = selectedIndex) { index ->
-                            TabContent(items.getOrNull(index) ?: NavigationDestination.Gallery, tabStateHolder, wallpaperTarget)
+                            TabContent(items.getOrNull(index) ?: NavigationDestination.Gallery, tabStateHolder, wallpaperTarget,
+                                active = index == selectedIndex)
                         }
                     } else {
                         TabContent(selectedDestination, tabStateHolder, wallpaperTarget)
@@ -237,12 +259,15 @@ private fun TabContent(
     destination: NavigationDestination,
     stateHolder: SaveableStateHolder,
     wallpaperTarget: WallpaperTarget,
+    active: Boolean = true,
 ) {
     stateHolder.SaveableStateProvider(WallpaperTargetUi.stateKey(destination.route, wallpaperTarget)) {
     when (destination) {
         NavigationDestination.Gallery -> GalleryScreen(wallpaperTarget = wallpaperTarget)
-        NavigationDestination.Playback -> PlaybackScreen(wallpaperTarget = wallpaperTarget)
-        NavigationDestination.Effects -> EffectsScreen(wallpaperTarget = wallpaperTarget)
+        NavigationDestination.Playback -> PlaybackScreen(wallpaperTarget = wallpaperTarget, active = active)
+        NavigationDestination.Effects -> if (wallpaperTarget == WallpaperTarget.REAR) {
+            dev.abdus.apps.shimmer.rear.RearEffectsScreen()
+        } else EffectsScreen(wallpaperTarget = wallpaperTarget)
         NavigationDestination.Settings -> SettingsScreen()
     }
     }

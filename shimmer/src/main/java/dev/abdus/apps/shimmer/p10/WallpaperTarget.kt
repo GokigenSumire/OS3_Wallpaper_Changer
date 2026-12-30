@@ -7,4 +7,5 @@ package dev.abdus.apps.shimmer.p10
 enum class WallpaperTarget {
     HOME,
     LOCK,
+    REAR,
 }

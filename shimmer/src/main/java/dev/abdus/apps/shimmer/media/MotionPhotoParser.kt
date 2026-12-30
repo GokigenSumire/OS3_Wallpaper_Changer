@@ -55,16 +55,20 @@ object MotionPhotoParser {
         if (items.isNotEmpty()) {
             if (items.size < 2 || items.first().semantic != "Primary" || !items.first().mime.startsWith("image/") ||
                 items.count { it.semantic == "Primary" } != 1 || items.count { it.semantic == "MotionPhoto" } != 1) return null
-            val movie = items.last()
-            if (movie.semantic != "MotionPhoto" || movie.mime !in setOf("video/mp4", "video/quicktime") || movie.length <= 0) return null
+            val movieIndex = items.indexOfFirst { it.semantic == "MotionPhoto" }
+            if (movieIndex != items.lastIndex) return null
+            val movie = items[movieIndex]
+            if (movie.mime !in setOf("video/mp4", "video/quicktime") || movie.length <= 0) return null
             var cursor = total
+            var movieOffset = -1L
             for (i in items.lastIndex downTo 1) {
                 val item = items[i]
                 if (item.padding != 0L || item.length > cursor) return null
                 cursor -= item.length
+                if (i == movieIndex) movieOffset = cursor
             }
-            if (cursor <= items.first().padding) return null
-            val range = MediaByteRange(total - movie.length, movie.length)
+            if (movieOffset < 0L || cursor <= items.first().padding) return null
+            val range = MediaByteRange(movieOffset, movie.length)
             return Result(range.takeIf { it.offset > 0 && it.fits(total) } ?: return null, timestamp)
         }
         // Legacy adapter only. Modern metadata must describe its resource directory.

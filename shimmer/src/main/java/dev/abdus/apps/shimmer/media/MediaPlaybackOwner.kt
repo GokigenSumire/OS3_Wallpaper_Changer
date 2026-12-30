@@ -33,6 +33,7 @@ class MediaPlaybackOwner(
     private val audioEligible: Boolean = false,
     private val wallpaperTarget: dev.abdus.apps.shimmer.p10.WallpaperTarget = dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME,
     private val formalPlayback: Boolean = audioEligible,
+    private val queuePreview: Boolean = false,
     private val playerFactory: (Context, androidx.media3.datasource.DataSource.Factory) -> Player = { app, source ->
         ExoPlayer.Builder(app).setLooper(Looper.getMainLooper())
             .setMediaSourceFactory(DefaultMediaSourceFactory(source)).build()
@@ -182,8 +183,8 @@ class MediaPlaybackOwner(
         }
         internal fun updateMode() {
             if (closed.get()) return
-            val base = MediaPreferences.playbackMode(app, clip.kind, wallpaperTarget)
-            val count = MediaPreferences.playbackCount(app, clip.kind, wallpaperTarget)
+            val base = if (queuePreview) MotionMode.LOOP else MediaPreferences.playbackMode(app, clip.kind, wallpaperTarget)
+            val count = if (queuePreview) 0 else MediaPreferences.playbackCount(app, clip.kind, wallpaperTarget)
             val advance = base != MotionMode.STILL && count > 0 && MediaPreferences.advanceOnEnd(app, clip.kind, wallpaperTarget)
             val next = base
             val nextLoop = if (formalPlayback && next == MotionMode.LOOP)
@@ -247,7 +248,7 @@ class MediaPlaybackOwner(
         }
         internal fun reconcile() {
             if (closed.get() || !allowed.get() || transientHolds > 0 || mode == MotionMode.STILL || state in setOf(MediaFrameState.ENDED, MediaFrameState.WAITING_NEXT, MediaFrameState.WAITING_LOOP)) return
-            if (clip.hdr) { state = MediaFrameState.FALLBACK_HDR; requestRender(); return }
+            if (clip.hdr && !queuePreview) { state = MediaFrameState.FALLBACK_HDR; requestRender(); return }
             if (player != null || state in setOf(MediaFrameState.FALLBACK_ERROR, MediaFrameState.FALLBACK_TIMEOUT)) return
             if (!budget.acquire(this)) {
                 state = MediaFrameState.FALLBACK_BUSY
@@ -300,7 +301,7 @@ class MediaPlaybackOwner(
                                     setOf(C.COLOR_TRANSFER_HLG, C.COLOR_TRANSFER_ST2084)
                             }
                         }
-                        if (hdr) {
+                        if (hdr && !queuePreview) {
                             transientlyPaused = false
                             state = MediaFrameState.FALLBACK_HDR
                             releasePlayer()
@@ -310,6 +311,7 @@ class MediaPlaybackOwner(
                     override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
                         if (player === instance && videoSize.width > 0 && videoSize.height > 0) {
                             videoAspect = videoSize.width.toFloat() * videoSize.pixelWidthHeightRatio / videoSize.height
+                            if (queuePreview) requestRender()
                         }
                     }
                     override fun onPlayerError(error: PlaybackException) {
@@ -354,7 +356,7 @@ class MediaPlaybackOwner(
                 requestRender()
             }
         }
-        /** A decoder callback is insufficient. This is called only by the consumer GL draw. */
+        /** A decoder callback is insufficient. The surface consumer confirms the frame. */
         fun frameConsumed(generation: Long = outputGeneration) { onMain {
             if (!closed.get() && allowed.get() && mode != MotionMode.STILL && player != null &&
                 producerReady && generation == outputGeneration) {

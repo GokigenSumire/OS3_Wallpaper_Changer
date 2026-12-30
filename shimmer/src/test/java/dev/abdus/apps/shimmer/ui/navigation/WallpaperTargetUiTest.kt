@@ -9,7 +9,7 @@ class WallpaperTargetUiTest {
         val keys = WallpaperTarget.entries.flatMap { target ->
             listOf("gallery", "playback", "effects", "settings").map { WallpaperTargetUi.stateKey(it, target) }
         }
-        assertEquals(8, keys.toSet().size)
+        assertEquals(12, keys.toSet().size)
         assertEquals("HOME:playback", WallpaperTargetUi.stateKey("playback", WallpaperTarget.HOME))
         assertEquals("LOCK:playback", WallpaperTargetUi.stateKey("playback", WallpaperTarget.LOCK))
     }
@@ -30,10 +30,43 @@ class WallpaperTargetUiTest {
     }
 
     @Test fun targetLabelsAreExplicitAndLockCannotReachLegacyHomeEditor() {
+        assertEquals("背屏", WallpaperTargetUi.label(WallpaperTargetUi.restoreTarget("REAR")))
         assertEquals("桌面", WallpaperTargetUi.label(WallpaperTarget.HOME))
         assertEquals("锁屏", WallpaperTargetUi.label(WallpaperTarget.LOCK))
         assertTrue(WallpaperTargetUi.canOpenLegacyEditor(WallpaperTarget.HOME))
         assertFalse(WallpaperTargetUi.canOpenLegacyEditor(WallpaperTarget.LOCK))
+    }
+
+    @Test fun unsupportedRearIsAbsentEvenWithARestoredRearSelection() {
+        val supported = WallpaperTargetUi.supportedTargets(rearSupported = false)
+        val visible = WallpaperTargetUi.visibleTargets(supported, emptySet())
+        assertEquals(listOf(WallpaperTarget.HOME, WallpaperTarget.LOCK), visible)
+        assertEquals(WallpaperTarget.HOME, WallpaperTargetUi.resolveTarget("REAR", visible))
+    }
+
+    @Test fun hidingTheActiveTargetUsesTheFirstRemainingTargetInDisplayOrder() {
+        val supported = WallpaperTargetUi.supportedTargets(rearSupported = true)
+        val hidden = WallpaperTargetUi.updateVisibility(supported, emptySet(), WallpaperTarget.LOCK, visible = false)
+        val visible = WallpaperTargetUi.visibleTargets(supported, hidden)
+        assertEquals(listOf(WallpaperTarget.HOME, WallpaperTarget.REAR), visible)
+        assertEquals(WallpaperTarget.HOME, WallpaperTargetUi.resolveTarget("LOCK", visible))
+        assertEquals(WallpaperTarget.REAR, WallpaperTargetUi.resolveTarget("REAR", visible))
+    }
+
+    @Test fun soleVisibleTargetIsProtectedAndCanBeReplacedAfterEnablingAnother() {
+        val supported = WallpaperTargetUi.supportedTargets(rearSupported = true)
+        val hidden = setOf(WallpaperTarget.HOME, WallpaperTarget.LOCK)
+        assertEquals(hidden, WallpaperTargetUi.updateVisibility(supported, hidden, WallpaperTarget.REAR, visible = false))
+        val withLock = WallpaperTargetUi.updateVisibility(supported, hidden, WallpaperTarget.LOCK, visible = true)
+        val withoutRear = WallpaperTargetUi.updateVisibility(supported, withLock, WallpaperTarget.REAR, visible = false)
+        assertEquals(listOf(WallpaperTarget.LOCK), WallpaperTargetUi.visibleTargets(supported, withoutRear))
+    }
+
+    @Test fun allHiddenImportedSettingsKeepASupportedRouteAvailable() {
+        val supported = WallpaperTargetUi.supportedTargets(rearSupported = false)
+        val hidden = WallpaperTarget.entries.toSet()
+        assertEquals(listOf(WallpaperTarget.HOME), WallpaperTargetUi.visibleTargets(supported, hidden))
+        assertEquals(hidden, WallpaperTargetUi.updateVisibility(supported, hidden, WallpaperTarget.REAR, visible = true))
     }
 
     @Test fun staleBackdropReadCannotPublishAfterNewReadInSameTarget() {

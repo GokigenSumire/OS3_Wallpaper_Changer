@@ -548,6 +548,10 @@ class PlaybackViewModel @JvmOverloads constructor(
             _uiState.value = _uiState.value.copy(message = "这张图片已不在当前列表中，请等待来源更新后重试。")
             return
         }
+        if (wallpaperTarget == WallpaperTarget.REAR) {
+            dev.abdus.apps.shimmer.rear.RearPlayback.select(getApplication(), itemId)
+            return
+        }
         val message = when (PlaybackSelectionBridge.submit(itemId, wallpaperTarget)) {
             PlaybackSelectionBridge.Result.ACCEPTED -> "已请求播放这张图片；成功显示后更新当前标记。"
             PlaybackSelectionBridge.Result.QUEUED -> if (wallpaperTarget == WallpaperTarget.HOME) {

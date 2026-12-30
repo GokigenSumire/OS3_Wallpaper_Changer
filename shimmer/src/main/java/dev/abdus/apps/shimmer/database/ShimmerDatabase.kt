@@ -202,6 +202,13 @@ interface P1SourceDao {
         ORDER BY i.displayName COLLATE NOCASE, i.id LIMIT :limit OFFSET :offset""")
     suspend fun collageImagePage(limit: Int, offset: Int): List<P1ImageRecordEntity>
 
+    /** REAR existing-gallery picker: include still images, motion photos and videos. */
+    @Query("""SELECT DISTINCT i.* FROM image_records i
+        INNER JOIN source_image_links l ON l.imageId = i.id
+        WHERE i.metadataState = 'COMMITTED'
+        ORDER BY i.displayName COLLATE NOCASE, i.id LIMIT :limit OFFSET :offset""")
+    suspend fun collageMediaPage(limit: Int, offset: Int): List<P1ImageRecordEntity>
+
     /** Metadata for the paged disabled list, including stopped sources; never authorises playback. */
     @Query("""SELECT i.id AS id, i.uri AS uri, i.displayName AS displayName,
         i.relativePath AS relativePath, s.id AS sourceId, s.sourceOrder AS sourceOrder,
@@ -823,11 +830,16 @@ abstract class ShimmerDatabase : RoomDatabase() {
         @Volatile
         private var LOCK_INSTANCE: ShimmerDatabase? = null
 
+        @Volatile private var REAR_INSTANCE: ShimmerDatabase? = null
+
         /** HOME retains its original file and schema; LOCK starts as a separate, empty v8 graph. */
         fun getInstance(context: Context, target: WallpaperTarget = WallpaperTarget.HOME): ShimmerDatabase =
             when (target) {
                 WallpaperTarget.HOME -> INSTANCE ?: synchronized(this) {
                     INSTANCE ?: buildDatabase(context, target).also { INSTANCE = it }
+                }
+                WallpaperTarget.REAR -> REAR_INSTANCE ?: synchronized(this) {
+                    REAR_INSTANCE ?: buildDatabase(context, target).also { REAR_INSTANCE = it }
                 }
                 WallpaperTarget.LOCK -> LOCK_INSTANCE ?: synchronized(this) {
                     LOCK_INSTANCE ?: buildDatabase(context, target).also { LOCK_INSTANCE = it }
@@ -837,6 +849,7 @@ abstract class ShimmerDatabase : RoomDatabase() {
         fun nameFor(target: WallpaperTarget): String = when (target) {
             WallpaperTarget.HOME -> "shimmer_database"
             WallpaperTarget.LOCK -> "p10_lock_database"
+            WallpaperTarget.REAR -> "rear_database"
         }
 
         private fun buildDatabase(context: Context, target: WallpaperTarget): ShimmerDatabase =

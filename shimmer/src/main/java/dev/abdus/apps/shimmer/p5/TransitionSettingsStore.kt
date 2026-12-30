@@ -38,6 +38,7 @@ class TransitionSettingsStore(context: Context, val target: WallpaperTarget = Wa
         fun nameFor(target: WallpaperTarget): String = when (target) {
             WallpaperTarget.HOME -> NAME
             WallpaperTarget.LOCK -> LOCK_NAME
+            WallpaperTarget.REAR -> "rear_transition"
         }
         private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     }

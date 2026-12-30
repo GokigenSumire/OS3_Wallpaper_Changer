@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="hk.uwu.reareye.permission.ACCESS_REAR_WIDGET_API" />
+    <uses-permission android:name="hk.uwu.reareye.localtest.permission.ACCESS_REAR_WIDGET_API" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <queries>
+        <package android:name="com.xiaomi.subscreencenter" />
         <package android:name="personal.wallpaper.os4.e1" />
         <package android:name="personal.wallpaper.os4.e1.debug" />
     </queries>
@@ -24,6 +29,11 @@
         android:label="@string/app_name"
         android:theme="@style/Theme.OS3.P0"
         android:enableOnBackInvokedCallback="true">
+        <service android:name=".rear.RearRotationService" android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="按用户选择的间隔轮播背屏静态壁纸，可从通知停止" />
+        </service>
         <service android:name=".media.MediaSoundService" android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
         <activity
@@ -123,6 +133,24 @@
             android:exported="false"
             android:theme="@style/Theme.OS3.P0" />
         <!-- P3 editor: never exported; its own task so leaving it returns to the launcher. -->
+        <!-- P13 背屏编辑：导出但由安装级随机令牌 fail-closed 保护。 -->
+        <activity
+            android:name=".rear.RearEditActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:taskAffinity="${applicationId}.rear.edit"
+            android:excludeFromRecents="true"
+            android:screenOrientation="nosensor"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:theme="@style/Theme.OS3.RearEdit" />
+        <receiver
+            android:name=".rear.RearGestureReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="dev.abdus.apps.shimmer.action.REAR_GESTURE" />
+            </intent-filter>
+        </receiver>
         <activity
             android:name=".p3.P3EditActivity"
             android:exported="false"

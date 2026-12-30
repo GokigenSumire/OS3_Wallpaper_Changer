@@ -3,6 +3,7 @@ package dev.abdus.apps.shimmer.ui.theme
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import dev.abdus.apps.shimmer.p10.WallpaperTarget
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -23,6 +24,7 @@ data class AppearanceSettings(
     val bottomBarAlpha: Float = DEFAULT_BOTTOM_BAR_ALPHA,
     /** 悬浮底栏：底栏脱离屏幕底边，四周留白并带圆角。 */
     val floatingBottomBarEnabled: Boolean = false,
+    val hiddenWallpaperTargets: Set<WallpaperTarget> = emptySet(),
 ) {
     /** 把越界值夹回受支持范围；读取损坏数据时也走这里。 */
     fun normalized(): AppearanceSettings = copy(

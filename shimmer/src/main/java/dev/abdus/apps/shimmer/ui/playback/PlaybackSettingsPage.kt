@@ -3,6 +3,7 @@ package dev.abdus.apps.shimmer.ui.playback
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +37,8 @@ fun PlaybackSettingsPage(
     scrollState: ScrollState = rememberScrollState(),
     contentPadding: androidx.compose.foundation.layout.PaddingValues = tabContentPadding(),
     viewModel: EffectsViewModel = wallpaperTargetViewModel(wallpaperTarget, ::EffectsViewModel),
+    afterSchedule: @Composable ColumnScope.() -> Unit = {},
+    afterMedia: @Composable ColumnScope.() -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
@@ -78,7 +81,9 @@ fun PlaybackSettingsPage(
             onDateRulesClick = { showScheduleRules = true },
             onMoreScheduleClick = { showIntervalDialog = true },
         )
+        afterSchedule()
         MediaSettingsCard(wallpaperTarget)
+        afterMedia()
 
     }
     if (showIntervalDialog) IntervalSettingsDialog(

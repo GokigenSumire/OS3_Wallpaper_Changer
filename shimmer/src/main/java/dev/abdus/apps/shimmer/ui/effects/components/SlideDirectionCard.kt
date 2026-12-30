@@ -2,10 +2,8 @@ package dev.abdus.apps.shimmer.ui.effects.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -13,9 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import dev.abdus.apps.shimmer.p5.SlideDirectionChoice
 import dev.abdus.apps.shimmer.ui.components.BlurredCard
 import dev.abdus.apps.shimmer.ui.theme.Spacing
@@ -26,7 +22,7 @@ import dev.abdus.apps.shimmer.ui.theme.Spacing
  * 原先只在旧 P5 过渡页可改，新 UI 靠"过渡诊断与更多设置"按钮跳转过去；该跳转已消除，方向改在特效
  * 页设置。文案与旧页一致，避免两处说法不同。
  *
- * 只有"方向滑动"效果用得到这个设置，但不隐藏——隐藏会让用户以为功能缺失；改为在说明里写清。
+ * 用于支持方向滑动过渡的目标。
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable

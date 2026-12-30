@@ -268,10 +268,12 @@ class PlaybackSnapshotStore(context: Context, val target: WallpaperTarget = Wall
         fun nameFor(target: WallpaperTarget): String = when (target) {
             WallpaperTarget.HOME -> NAME
             WallpaperTarget.LOCK -> LOCK_NAME
+            WallpaperTarget.REAR -> "rear_playback"
         }
         internal fun manualNameFor(target: WallpaperTarget): String = when (target) {
             WallpaperTarget.HOME -> MANUAL_NAME
             WallpaperTarget.LOCK -> LOCK_MANUAL_NAME
+            WallpaperTarget.REAR -> "rear_manual"
         }
         internal fun slotKey(slot: Int): String = "slot_$slot"
         const val TRANSFORM_KEY_PREFIX = "p3_transform:"

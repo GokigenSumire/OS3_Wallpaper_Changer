@@ -128,7 +128,7 @@ class GalleryBatchViewModelTest {
         viewModel.setBatchImageEnabled("batch", uri(1), false)
         // 必须等本次写入尝试结束；仅等 Room 来源 Flow 刷新会提前断言，无法证明后台 guard。
         awaitCondition { viewModel.uiState.value.message != null }
-        assertTrue(viewModel.uiState.value.message!!.contains("未修改图片状态"))
+        assertTrue(viewModel.uiState.value.message!!.contains("未修改媒体状态"))
         assertTrue(preferences.getDisabledImages().isEmpty())
     }
 

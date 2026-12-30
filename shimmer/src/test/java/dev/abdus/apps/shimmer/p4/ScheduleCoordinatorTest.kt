@@ -214,6 +214,31 @@ class ScheduleCoordinatorTest {
         assertEquals(1, hidden.catalogChanges)
     }
 
+    @Test
+    fun refusingPolicyTargetDropsDispatchWithoutExecutingAndRecordsOutcome() {
+        store.saveSettings(ScheduleSettings(interval = IntervalSettings(enabled = true, value = 10, unit = IntervalUnit.SECONDS)))
+        val coordinator = ScheduleCoordinator(app, env)
+        val target = object : ScheduleTarget {
+            val switches = mutableListOf<ScheduleDispatch>()
+            override fun onScheduledSwitch(dispatch: ScheduleDispatch) { switches += dispatch }
+            override fun onScheduleCatalogChanged() = Unit
+            override fun canExecuteScheduledSwitch(dispatch: ScheduleDispatch): Boolean = false
+        }
+        coordinator.register("rear", target)
+        coordinator.onVisibility("rear", true)
+        advance(10_000)
+        idle()
+        assertTrue(target.switches.isEmpty())
+        assertTrue(store.loadLog().any {
+            it.kind == EventKind.OUTCOME && it.detail.contains("执行策略已暂停")
+        })
+        assertTrue(store.loadState().pending.isEmpty())
+
+        coordinator.onPolicyPause("rear", true, "背屏处于 AOD")
+        coordinator.onPolicyPause("rear", false, "背屏恢复")
+        assertTrue(coordinator.statusLines().last().contains("约 10 秒后"))
+    }
+
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
     /** Moves both clocks together in small steps so delayed ticks run at their own time. */

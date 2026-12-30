@@ -46,7 +46,6 @@ fun TransitionSettingsCard(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
-
             // 效果选择下拉
             Column {
                 Text(

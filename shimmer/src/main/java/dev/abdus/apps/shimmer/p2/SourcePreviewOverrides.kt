@@ -48,6 +48,7 @@ class SourcePreviewOverrides(private val preferences: SharedPreferences) {
         fun nameFor(target: WallpaperTarget): String = when (target) {
             WallpaperTarget.HOME -> PREFERENCES_NAME
             WallpaperTarget.LOCK -> LOCK_PREFERENCES_NAME
+            WallpaperTarget.REAR -> "rear_preview"
         }
 
         fun key(kind: String, sourceId: String): String = "$kind|$sourceId"

@@ -5,6 +5,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import dev.abdus.apps.shimmer.rear.RearFeedback
+import dev.abdus.apps.shimmer.rear.RearAction
+import dev.abdus.apps.shimmer.rear.RearEditActivity
+import dev.abdus.apps.shimmer.rear.RearPlayback
+import dev.abdus.apps.shimmer.ui.components.BlurredCard
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -36,14 +43,14 @@ fun EffectsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
-
+    val rear = wallpaperTarget == WallpaperTarget.REAR
     RefreshOnResume { viewModel.refresh() }
 
     Scaffold(
         modifier = modifier,
         containerColor = Color.Transparent,
         topBar = {
-            dev.abdus.apps.shimmer.ui.navigation.WallpaperPageTopAppBar(title = "特效")
+            dev.abdus.apps.shimmer.ui.navigation.WallpaperPageTopAppBar(title = "特效", wallpaperTarget = wallpaperTarget)
         }
     ) { paddingValues ->
         dev.abdus.apps.shimmer.ui.navigation.WallpaperTargetContent {
@@ -79,29 +86,23 @@ fun EffectsScreen(
                     onInheritPreviousToggle = { viewModel.toggleInheritPrevious(it) }
                 )
 
-                // 过渡效果设置
-                TransitionSettingsCard(
-                    wallpaperTarget = wallpaperTarget,
-                    selectedEffect = uiState.selectedTransition,
-                    onEffectSelected = { viewModel.setTransitionEffect(it) },
-                    duration = uiState.transitionDuration,
-                    onDurationChange = { viewModel.setTransitionDuration(it) }
-                )
+                if (!rear) {
+                    TransitionSettingsCard(
+                        wallpaperTarget = wallpaperTarget,
+                        selectedEffect = uiState.selectedTransition,
+                        onEffectSelected = { viewModel.setTransitionEffect(it) },
+                        duration = uiState.transitionDuration,
+                        onDurationChange = { viewModel.setTransitionDuration(it) },
+                    )
+                    SlideDirectionCard(
+                        selected = uiState.slideDirection,
+                        onSelected = { viewModel.setSlideDirection(it) },
+                    )
+                }
 
-                // P9-EFFECTS-01：滑动方向原先只在旧 P5 过渡页可改，现迁入本页。
-                // 旧页的过渡诊断（X1～X7 面板）按第三批范围冻结不迁入，仍在旧界面。
-                SlideDirectionCard(
-                    selected = uiState.slideDirection,
-                    onSelected = { viewModel.setSlideDirection(it) },
-                )
-
-                // 编辑当前图片（备用入口）。
-                //
-                // P9-EFFECTS-01 要求"不再跳转旧界面"，但这一处按用户 2026-10-06 决定**保留**：
-                // 它打开的 P3EditActivity 是 P3 阶段交付、版本 18 已通过目标机验收的正式实时编辑
-                // 页，不是调试界面。正式入口是桌面两指双击，此按钮是手势失效时的退路。
-                // 其余跳转（添加来源、完整播放控制、过渡诊断、更多调度设置）已全部消除。
-                if (WallpaperTargetUi.canOpenLegacyEditor(wallpaperTarget)) Button(
+                if (rear) {
+                    RearActionsCard()
+                } else if (WallpaperTargetUi.canOpenLegacyEditor(wallpaperTarget)) Button(
                     onClick = { LegacyPages.openEditor(context) },
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -124,6 +125,36 @@ fun EffectsScreen(
     }
 
 
+}
+
+@Composable
+private fun RearActionsCard() {
+    val context = LocalContext.current
+    val rearStatus by RearPlayback.status.collectAsState()
+    val rearCurrentId = rearStatus.currentId
+    RefreshOnResume { RearPlayback.refreshPolicy(context) }
+    BlurredCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+        Column(
+            Modifier.fillMaxWidth().padding(Spacing.m),
+            verticalArrangement = Arrangement.spacedBy(Spacing.s),
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                OutlinedButton(
+                    onClick = { RearEditActivity.launch(context, rearCurrentId) },
+                    enabled = rearCurrentId != null && !rearStatus.busy,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+                ) { Text("编辑当前媒体") }
+                Button(
+                    onClick = { RearPlayback.request(context, RearAction.APPLY) },
+                    enabled = !rearStatus.busy,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+                ) { Text("应用到背屏") }
+            }
+            RearFeedback(rearStatus)
+        }
+    }
 }
 
 /**

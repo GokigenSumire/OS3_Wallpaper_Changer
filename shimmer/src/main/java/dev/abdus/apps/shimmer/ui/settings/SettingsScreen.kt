@@ -21,10 +21,12 @@ import dev.abdus.apps.shimmer.BuildConfig
 import dev.abdus.apps.shimmer.R
 import dev.abdus.apps.shimmer.ui.components.BlurredCard
 import dev.abdus.apps.shimmer.ui.navigation.LegacyPages
+import dev.abdus.apps.shimmer.ui.navigation.LocalWallpaperHeader
 import dev.abdus.apps.shimmer.ui.navigation.tabContentPadding
 import dev.abdus.apps.shimmer.ui.navigation.RefreshOnResume
 import dev.abdus.apps.shimmer.ui.settings.components.AppearanceCard
 import dev.abdus.apps.shimmer.ui.settings.components.AppearanceTransparencyCard
+import dev.abdus.apps.shimmer.ui.settings.components.WallpaperTargetsCard
 import dev.abdus.apps.shimmer.ui.theme.Spacing
 import dev.abdus.apps.shimmer.p10.capability.CapabilityActivity
 
@@ -40,6 +42,7 @@ fun SettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val wallpaperHeader = LocalWallpaperHeader.current
     var showAbout by remember { mutableStateOf(false) }
     val compatPackage = BuildConfig.COMPAT_MODULE_APPLICATION_ID
     var compatStatus by remember(context, compatPackage) {
@@ -91,6 +94,12 @@ fun SettingsScreen(
                     themeMode = uiState.themeMode,
                     onThemeModeSelected = { viewModel.setThemeMode(it) },
                 )
+
+                wallpaperHeader?.let { header ->
+                    WallpaperTargetsCard(header.supportedTargets, header.visibleTargets) { target, shown ->
+                        viewModel.setWallpaperTargetShown(target, shown, header.supportedTargets)
+                    }
+                }
 
                 // 透明度自定义与悬浮底栏。
                 AppearanceTransparencyCard(

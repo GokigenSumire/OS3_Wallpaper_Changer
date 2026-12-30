@@ -111,6 +111,14 @@ fun PlaybackSnapshot.withoutSource(sourceId: String): PlaybackSnapshot =
 fun PlaybackSnapshot.currentEntryTransform(itemId: String?): ImageTransform? =
     historyTransforms.getOrNull(historyCursor)?.takeIf { itemId != null && historyIds.getOrNull(historyCursor) == itemId }
 
+internal fun PlaybackSnapshot.withTransformAtCursor(transform: ImageTransform): PlaybackSnapshot {
+    if (historyCursor !in historyIds.indices) return this
+    val slots = historyTransforms.take(historyIds.size).toMutableList()
+    while (slots.size <= historyCursor) slots += null
+    slots[historyCursor] = transform
+    return copy(historyTransforms = slots)
+}
+
 /** Drops every inherited placement recorded for [itemId]; used when the user saves that image. */
 fun PlaybackSnapshot.withoutTransformsFor(itemId: String): PlaybackSnapshot {
     val recorded = historyTransforms.indices.any { historyTransforms[it] != null && historyIds.getOrNull(it) == itemId }
@@ -541,14 +549,6 @@ class PlaybackCoordinator(
             freshAdvance = pendingFresh,
             entryTransform = if (pendingFresh) null else working.currentEntryTransform(item?.id),
         )
-    }
-
-    private fun PlaybackSnapshot.withTransformAtCursor(transform: ImageTransform): PlaybackSnapshot {
-        if (historyCursor !in historyIds.indices) return this
-        val slots = historyTransforms.take(historyIds.size).toMutableList()
-        while (slots.size <= historyCursor) slots += null
-        slots[historyCursor] = transform
-        return copy(historyTransforms = slots)
     }
 
     private fun stepNext(state: PlaybackSnapshot, unavailableIds: Set<String>): PlaybackSnapshot {

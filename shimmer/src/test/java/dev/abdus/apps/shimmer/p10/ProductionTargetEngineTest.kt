@@ -73,7 +73,7 @@ class ProductionTargetEngineTest {
     }
 
     @Test fun productionDependenciesBindToTheFixedServiceRole() {
-        WallpaperTarget.entries.forEach { target ->
+        listOf(WallpaperTarget.HOME, WallpaperTarget.LOCK).forEach { target ->
             val e = engine(target)
             assertEquals(target, field<WallpaperPreferences>(e, "preferences").target)
             assertEquals(target, field<ImageFolderRepository>(e, "folderRepository").target)

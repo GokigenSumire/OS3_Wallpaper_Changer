@@ -2,6 +2,7 @@ package dev.abdus.apps.shimmer.p1
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.room.withTransaction
@@ -260,6 +261,7 @@ class P1SourceRepository internal constructor(
                         kind = spec.kind.name,
                         includeSubdirectories = spec.includeSubdirectories,
                         enabled = spec.enabled,
+                        videosEnabled = true,
                         createdAt = now,
                         updatedAt = now,
                     ),
@@ -625,13 +627,18 @@ class P1SourceRepository internal constructor(
     }
 
     private fun copyIntoAppStorage(uri: Uri): Uri {
-        val sourceName = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "image"
-        val extension = sourceName.substringAfterLast('.', "bin").lowercase(Locale.US).take(8)
+        val displayName = selectedDisplayName(uri)
+        val mime = runCatching { appContext.contentResolver.getType(uri) }.getOrNull()
+        val extension = P1CopyPolicy.extension(displayName, mime)
         val digest = MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray())
             .joinToString("") { "%02x".format(it) }
         // A re-authorised LOCK copy must never replace bytes referenced by HOME's independent
         // committed graph. HOME keeps its original path; only new LOCK copies use a new folder.
-        val directory = if (target == WallpaperTarget.HOME) "p1-images" else "p10-lock-images"
+        val directory = when (target) {
+            WallpaperTarget.HOME -> "p1-images"
+            WallpaperTarget.LOCK -> "p10-lock-images"
+            WallpaperTarget.REAR -> "rear-images"
+        }
         val destination = File(appContext.filesDir, "$directory/$digest.$extension").apply {
             parentFile?.mkdirs()
         }
@@ -643,7 +650,7 @@ class P1SourceRepository internal constructor(
             appContext.contentResolver.openInputStream(uri)?.use { input ->
                 temporary.outputStream().use { output -> input.copyTo(output) }
             } ?: error("Unable to read selected document")
-            validateCopiedImage(temporary)
+            validateCopiedMedia(temporary, displayName, mime)
             try {
                 Files.move(
                     temporary.toPath(),
@@ -668,6 +675,32 @@ class P1SourceRepository internal constructor(
             temporary.delete()
         }
         return Uri.fromFile(destination)
+    }
+
+    private fun validateCopiedMedia(file: File, displayName: String, mime: String?) {
+        if (P1CopyPolicy.isVideo(displayName, mime)) validateCopiedVideo(file) else validateCopiedImage(file)
+    }
+
+    private fun validateCopiedVideo(file: File) {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(file.path)
+            val hasVideo = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)
+                ?.equals("yes", ignoreCase = true) == true
+            val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                ?.toIntOrNull()?.takeIf { it > 0 }
+            val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                ?.toIntOrNull()?.takeIf { it > 0 }
+            if (!hasVideo || width == null || height == null) {
+                throw P1TreeReadException(P1ScanFailure.METADATA)
+            }
+        } catch (problem: P1TreeReadException) {
+            throw problem
+        } catch (_: Exception) {
+            throw P1TreeReadException(P1ScanFailure.METADATA)
+        } finally {
+            retriever.release()
+        }
     }
 
     private fun validateCopiedImage(file: File) {

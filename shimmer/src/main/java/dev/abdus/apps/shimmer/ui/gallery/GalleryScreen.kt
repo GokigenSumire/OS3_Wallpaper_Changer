@@ -60,6 +60,8 @@ fun GalleryScreen(
     // P9-GALLERY-04：添加来源的类型选择与系统选取器
     var showAddSheet by remember { mutableStateOf(false) }
     val folderPicker = rememberFolderPicker()
+    val rear = wallpaperTarget == WallpaperTarget.REAR
+    var existingPicker by remember { mutableStateOf(false) }
     val imagePicker = rememberImagePicker()
     val scope = rememberCoroutineScope()
 
@@ -155,8 +157,18 @@ fun GalleryScreen(
         }
     }
 
+    if (existingPicker) {
+        dev.abdus.apps.shimmer.rear.RearGalleryPicker(
+            onDismiss = { existingPicker = false },
+            onAdd = { uris ->
+                existingPicker = false
+                viewModel.addMultipleImageSources(uris)
+            },
+        )
+    }
     if (showAddSheet) {
         AddSourceDialog(
+            onExisting = if (rear) ({ showAddSheet = false; existingPicker = true }) else null,
             onCollage = { showAddSheet = false; context.startActivity(dev.abdus.apps.shimmer.collage.CollageActivity.intent(context, wallpaperTarget)) },
             onDismiss = { showAddSheet = false },
             onPickDirectory = { includeSubdirectories ->
@@ -267,11 +279,12 @@ private fun AddSourceDialog(
     onPickSingle: () -> Unit,
     onPickMultiple: () -> Unit,
     onCollage: () -> Unit,
+    onExisting: (() -> Unit)?,
 ) {
     var includeSubdirectories by rememberSaveable { mutableStateOf(true) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("添加媒体来源") },
+        title = { Text(if (onExisting != null) "添加背屏媒体" else "添加媒体来源") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
                 Row(
@@ -288,10 +301,15 @@ private fun AddSourceDialog(
                     Text("文件夹目录")
                 }
                 TextButton(onClick = onPickSingle, modifier = Modifier.fillMaxWidth()) {
-                    Text("单项媒体")
+                    Text(if (onExisting != null) "单个媒体" else "单项媒体")
                 }
                 TextButton(onClick = onPickMultiple, modifier = Modifier.fillMaxWidth()) {
-                    Text("多项媒体")
+                    Text(if (onExisting != null) "多个媒体" else "多项媒体")
+                }
+                if (onExisting != null) {
+                    TextButton(onClick = onExisting, modifier = Modifier.fillMaxWidth()) { Text("从已有图库选择") }
+                    Text("背屏支持图片、动态照片与 H.264/HEVC MP4 视频；其他视频编码会提示不支持。",
+                        style = MaterialTheme.typography.bodySmall)
                 }
                 TextButton(onClick = onCollage, modifier = Modifier.fillMaxWidth()) { Text("组合画面") }
             }

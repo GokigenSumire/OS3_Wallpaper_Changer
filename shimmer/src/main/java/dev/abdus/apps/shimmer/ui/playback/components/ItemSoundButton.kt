@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
 /** Only a single expanded row probes bounded container metadata; no video decoder is started. */
 @Composable
 internal fun ItemSoundButton(uri: String, name: String, target: WallpaperTarget, enabled: Boolean) {
+    if (target == WallpaperTarget.REAR) return
     val context = LocalContext.current
     var revision by remember { mutableIntStateOf(0) }
     DisposableEffect(context) {

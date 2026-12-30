@@ -12,6 +12,7 @@ import dev.abdus.apps.shimmer.p5.TransitionChoice
 import dev.abdus.apps.shimmer.p5.TransitionSettings
 import dev.abdus.apps.shimmer.p5.TransitionSettingsStore
 import dev.abdus.apps.shimmer.p10.WallpaperTarget
+import dev.abdus.apps.shimmer.rear.RearPlayback
 import dev.abdus.apps.shimmer.ui.settings.ScheduleSummary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -87,6 +88,9 @@ class EffectsViewModel @JvmOverloads constructor(
             val settings = scheduleStore.loadSettings()
             scheduleStore.saveSettings(settings.copy(pauseAll = paused))
             _uiState.value = _uiState.value.copy(schedulePaused = paused)
+            if (wallpaperTarget == WallpaperTarget.REAR) {
+                RearPlayback.rotate(getApplication(), !paused)
+            }
         }
     }
 

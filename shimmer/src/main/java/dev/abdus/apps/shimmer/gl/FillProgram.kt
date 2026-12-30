@@ -127,9 +127,9 @@ class FillProgram {
                         if (dot(d2, d2) < dot(d1, d1)) { q = candidate; sampleMap = uClipToQuad4; }
                     }
                     if (max(abs(q.x), abs(q.y)) < 0.995) discard;
-                    // Same upright source as the foreground, clamped at its nearest edge.
-                    // No reflected repeat or cover crop: outside pixels extend adjacent colours.
-                    vec2 edgeUV = clamp(vec2(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5), vec2(0.005), vec2(0.995));
+                    // Compress both axes continuously, including the corners. Hard clamping
+                    // repeats one row/column and makes a cross visible behind a small image.
+                    vec2 edgeUV = vec2(0.5) + 0.49 * vec2(q.x, -q.y) * inversesqrt(vec2(1.0) + q * q);
                     vec2 extent = max(abs(sampleMap[0].xy) + abs(sampleMap[1].xy), vec2(0.001));
                     vec2 centered = q - sampleMap[2].xy;
                     vec2 fullUV = clamp(vec2(0.5 + centered.x / (2.0 * extent.x), 0.5 - centered.y / (2.0 * extent.y)), vec2(0.005), vec2(0.995));
@@ -137,16 +137,10 @@ class FillProgram {
                         uv = fullUV; // One full-frame blurred copy, no repeating or crop.
                     } else if (uSamplingMode == 1) {
                         uv = fullUV;
-                        if (q.y > 1.0) {
-                            float t = clamp((q.y - 1.0) / max(extent.y + sampleMap[2].y - 1.0, 0.001), 0.0, 1.0);
-                            uv.y = mix(0.5, 0.005, t);
-                        } else if (q.y < -1.0) {
-                            float t = clamp((-q.y - 1.0) / max(extent.y - sampleMap[2].y - 1.0, 0.001), 0.0, 1.0);
-                            uv.y = mix(0.5, 0.995, t);
-                        }
+                        // Give the top and bottom source regions more space with one continuous map.
+                        uv.y -= 0.5 * sin(6.2831853 * uv.y) / 6.2831853;
                     } else {
-                        // Keep two-dimensional variation outside the edge: never stretch one column into a band.
-                        float blend = 0.3 + 0.7 * smoothstep(0.0, 0.65, max(abs(q.x), abs(q.y)) - 1.0);
+                        float blend = 0.3 + 0.7 * smoothstep(0.0, 0.65, length(max(abs(q) - vec2(1.0), vec2(0.0))));
                         uv = mix(edgeUV, fullUV, blend);
                     }
                 }

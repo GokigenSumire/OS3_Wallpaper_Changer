@@ -48,7 +48,7 @@ class GuideController(initial: GuideProgress) {
         progress = GuideFlow.context(progress, target)
     }
     fun start() {
-        progress = GuideProgress(initialTarget = currentTarget)
+        progress = GuideProgress(initialTarget = if (currentTarget == "REAR") "HOME" else currentTarget)
         requestRoute("gallery")
     }
     fun stop() { progress = progress.copy(active = false); navigationRequest = null }
@@ -176,7 +176,7 @@ private fun BoxScope.GuideCoach(controller: GuideController, onClose: () -> Unit
         drawRoundRect(accent, rect.topLeft, rect.size, CornerRadius(18.dp.toPx()), style = Stroke(3.dp.toPx()))
     }
     val (title, instruction) = when (state.current) {
-        GuideStep.TARGET -> "试着切换目标" to "点击顶栏切换到另一目标，再切回原目标。只切换管理页面，不会替你更换系统壁纸。"
+        GuideStep.TARGET -> "试着切换目标" to "用顶栏切换目标，再切回原目标。只有一个目标时，可跳过这一步。"
         GuideStep.SOURCE -> "添加或使用来源" to "点击高亮的＋，实际选择一张图片或文件夹。导入成功后才能继续；也可使用当前已有来源。取消选取不会算完成。"
         GuideStep.PLAYBACK -> "进入播放页" to "点击底部的“播放”，查看当前图片、播放顺序和分组队列。"
         GuideStep.ORDER -> "亲自选择播放顺序" to "点击高亮卡片中的一种排序方式。此操作会按正常规则保存；不想更改可跳过此步。"

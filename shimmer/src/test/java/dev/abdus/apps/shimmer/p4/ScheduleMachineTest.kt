@@ -693,6 +693,58 @@ class ScheduleMachineTest {
     }
 
     @Test
+    fun carouselBlockedPausesWithoutPendingAndResumesWithFullInterval() {
+        start(ScheduleSettings(interval = every(10)))
+        visible(true)
+        advance(7_000)
+        act { m.onCarouselBlocked(true, now(), "背屏处于 AOD") }
+        assertTrue(m.blocked)
+        assertNull(m.nextCheckDelay(now()))
+        advance(30_000)
+        assertNull(evaluate().dispatch)
+        assertTrue(m.state.pending.isEmpty())
+
+        act { m.onCarouselBlocked(false, now(), "背屏恢复亮起") }
+        assertFalse(m.blocked)
+        assertEquals(10_000L, m.nextCheckDelay(now()))
+        advance(9_900)
+        assertNull(evaluate().dispatch)
+        advance(100)
+        assertEquals(setOf(INTERVAL), evaluate().dispatch!!.reasons)
+        assertEquals(1, dispatches.size)
+    }
+
+    @Test
+    fun blockedPolicyConsumesDailyAndNeverReplaysLockCycleOnResume() {
+        start(ScheduleSettings(
+            interval = every(10),
+            dailyTimes = listOf(daily("12:01")),
+            onLock = true,
+            onScreenOff = true,
+            onUnlock = true,
+            lockCycleEnabled = true,
+        ))
+        visible(true)
+        act { m.onCarouselBlocked(true, now(), "背屏 AOD 暂停") }
+        interactive = false
+        visible(false)
+        act { m.onScreenOff(now()) }
+        locked = true
+        advance(120_000)
+        assertNull(evaluate().dispatch)
+        assertTrue(m.state.pending.isEmpty())
+        assertFalse(m.state.awayOpen)
+
+        interactive = true
+        locked = false
+        visible(true)
+        val resumed = act { m.onCarouselBlocked(false, now(), "恢复轮播") }
+        assertNull(resumed.dispatch)
+        advance(10_000)
+        assertEquals(setOf(INTERVAL), evaluate().dispatch!!.reasons)
+    }
+
+    @Test
     fun statusShowsTheOpenCycleAndThePendingLockSwitch() {
         start(ScheduleSettings(onLock = true))
         visible(true)

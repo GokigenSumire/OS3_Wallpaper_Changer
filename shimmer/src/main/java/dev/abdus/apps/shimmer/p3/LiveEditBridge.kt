@@ -27,6 +27,8 @@ object LiveEditBridge {
         val defaults: P3Defaults,
         /** Null when not applicable (e.g., default image); otherwise true if enabled, false if disabled. */
         val enabled: Boolean? = true,
+        /** REAR moving media has no blurred background layer; static images keep the P3 control. */
+        val blurFillSupported: Boolean = true,
     )
 
     sealed interface StepResult {

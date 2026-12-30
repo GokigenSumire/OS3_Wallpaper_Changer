@@ -31,7 +31,7 @@ object WallpaperUtil {
     /**
      * Checks if this app is currently set as the active live wallpaper.
      */
-    fun isActiveWallpaper(context: Context, target: WallpaperTarget = WallpaperTarget.HOME): Boolean = try {
+    fun isActiveWallpaper(context: Context, target: WallpaperTarget = WallpaperTarget.HOME): Boolean = target != WallpaperTarget.REAR && try {
         val wallpaperManager = WallpaperManager.getInstance(context)
         val wallpaperInfo = if (target == WallpaperTarget.LOCK) {
             if (Build.VERSION.SDK_INT >= 34) wallpaperManager.getWallpaperInfo(WallpaperManager.FLAG_LOCK) else null
@@ -54,6 +54,7 @@ object WallpaperUtil {
      * offer [openSystemWallpaperChooser] as a separate, user-triggered entry.
      */
     fun openWallpaperPicker(context: Context, target: WallpaperTarget = WallpaperTarget.HOME): PickerLaunchResult {
+        if (target == WallpaperTarget.REAR) return PickerLaunchResult.FAILED
         val intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
             putExtra(
                 WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
@@ -67,6 +68,7 @@ object WallpaperUtil {
     fun componentOf(target: WallpaperTarget): Class<*> = when (target) {
         WallpaperTarget.HOME -> ShimmerWallpaperService::class.java
         WallpaperTarget.LOCK -> LockWallpaperService::class.java
+        WallpaperTarget.REAR -> error("背屏由背屏宿主控制")
     }
 
     /** Bypasses direct preview so the user can recover from a silent vendor return. */

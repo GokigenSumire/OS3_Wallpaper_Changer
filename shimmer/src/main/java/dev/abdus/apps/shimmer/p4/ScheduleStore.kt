@@ -84,6 +84,7 @@ class ScheduleStore(context: Context, val target: WallpaperTarget = WallpaperTar
         fun nameFor(target: WallpaperTarget): String = when (target) {
             WallpaperTarget.HOME -> NAME
             WallpaperTarget.LOCK -> LOCK_NAME
+            WallpaperTarget.REAR -> "rear_schedule"
         }
         const val KEY_SETTINGS = "settings"
         const val KEY_STATE = "state"

@@ -142,7 +142,7 @@ class WallpaperPreferences(
         fun create(context: Context, target: WallpaperTarget = WallpaperTarget.HOME): WallpaperPreferences {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val domainPrefs = if (target == WallpaperTarget.HOME) prefs else
-                context.getSharedPreferences(LOCK_DOMAIN_NAME, Context.MODE_PRIVATE)
+                context.getSharedPreferences(if (target == WallpaperTarget.REAR) "rear_wallpaper_prefs" else LOCK_DOMAIN_NAME, Context.MODE_PRIVATE)
             return WallpaperPreferences(prefs, domainPrefs, target)
         }
     }

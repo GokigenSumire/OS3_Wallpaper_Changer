@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <style name="Theme.OS3.RearEdit" parent="Theme.OS3.LockEdit" />
     <style name="Theme.OS3.LockEdit" parent="Theme.OS3.P0">
         <item name="android:windowIsTranslucent">false</item>
         <item name="android:windowShowWallpaper">false</item>

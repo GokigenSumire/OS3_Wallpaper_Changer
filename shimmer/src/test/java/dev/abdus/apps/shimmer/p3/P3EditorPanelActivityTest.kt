@@ -35,8 +35,10 @@ class P3EditorPanelActivityTest {
     private val targetId = "p3-editor-panel-test"
     private var controller: ActivityController<P3EditActivity>? = null
 
-    private class Session : LiveEditBridge.EditSession {
-        override var image = LiveEditBridge.EditImage("content://test/editor", 4000, 3000, 1220, 2656, ImageTransform(), P3Defaults())
+    private class Session(initialImage: LiveEditBridge.EditImage? = null) : LiveEditBridge.EditSession {
+        override var image = initialImage ?: LiveEditBridge.EditImage(
+            "content://test/editor", 4000, 3000, 1220, 2656, ImageTransform(), P3Defaults(),
+        )
         var open = true
         override val active: Boolean get() = open
         val previews = mutableListOf<ImageTransform>()
@@ -71,6 +73,16 @@ class P3EditorPanelActivityTest {
         assertTrue(visible(button("展开工具")))
         assertTrue(visible(button("重置")))
         assertFalse(views(activity().window.decorView).filterIsInstance<Button>().any { it.text == "保存" || it.text == "取消" })
+    }
+
+    @Test fun movingMediaDisablesBlurFillAndKeepsItClearedInPreviews() {
+        val session = open(movingMedia = true)
+        val blur = button("模糊填充：动态媒体不支持")
+        assertFalse(blur.isEnabled)
+        if (tagged("p3-editor-tools").visibility != View.VISIBLE) click("展开工具")
+        click("适配：铺满")
+        assertTrue(session.previews.isNotEmpty())
+        assertTrue(session.previews.all { !it.blurFill })
     }
 
     @Test fun applicationBackupEntryUsesTheSameCollapsedDefault() {
@@ -399,8 +411,15 @@ class P3EditorPanelActivityTest {
         assertEquals(100f / 1220, session.previews.last().offsetX, 1e-5f)
     }
 
-    private fun open(gesture: Boolean = false): Session {
-        val session = Session()
+    private fun open(gesture: Boolean = false, movingMedia: Boolean = false): Session {
+        val initial = if (movingMedia) {
+            LiveEditBridge.EditImage(
+                "content://test/moving-video", 1920, 1080, 1080, 683,
+                ImageTransform(blurFill = false), P3Defaults(),
+                blurFillSupported = false,
+            )
+        } else null
+        val session = Session(initial)
         LiveEditBridge.register(targetId, object : LiveEditBridge.Target { override fun beginEdit() = session })
         LiveEditBridge.markVisible(targetId)
         val intent = Intent().apply { if (gesture) putExtra("dev.abdus.apps.shimmer.p3.GESTURE_UPTIME", SystemClock.uptimeMillis()) }

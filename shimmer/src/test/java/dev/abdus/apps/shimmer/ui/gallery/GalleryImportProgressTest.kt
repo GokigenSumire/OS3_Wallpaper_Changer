@@ -19,7 +19,7 @@ class GalleryImportProgressTest {
     @Test
     fun enumerationShowsDiscoveryAndTheCurrentPath() {
         val display = GalleryImportProgress.from(P1ScanProgress(12, 7, "dir/a", elapsedMillis = 2_999))
-        assertEquals("枚举目录：已发现 7 张，已检查 12 项", display.summary)
+        assertEquals("枚举目录：已发现 7 项，已检查 12 项", display.summary)
         assertEquals("dir/a", display.currentPath)
         assertEquals("本次已用 2 秒", display.elapsedLabel)
     }
@@ -27,7 +27,7 @@ class GalleryImportProgressTest {
     @Test
     fun metadataShowsItsActualProcessedFractionWithoutRepeatingThePath() {
         val display = GalleryImportProgress.from(P1ScanProgress(50, 20, "old/path", P1ScanPhase.METADATA, 9, 20, 10_000))
-        assertEquals("校验图片：已检查 9 / 20 张", display.summary)
+        assertEquals("校验媒体：已检查 9 / 20 项", display.summary)
         assertNull(display.currentPath)
         assertEquals("本次已用 10 秒", display.elapsedLabel)
     }
@@ -35,7 +35,7 @@ class GalleryImportProgressTest {
     @Test
     fun committingShowsTheTotalAndNotTheEarlierDirectoryPath() {
         val display = GalleryImportProgress.from(P1ScanProgress(50, 20, "old/path", P1ScanPhase.COMMIT, 20, 20, 11_111))
-        assertEquals("提交配置：共 20 张", display.summary)
+        assertEquals("提交配置：共 20 项", display.summary)
         assertNull(display.currentPath)
         assertEquals("本次已用 11 秒", display.elapsedLabel)
     }

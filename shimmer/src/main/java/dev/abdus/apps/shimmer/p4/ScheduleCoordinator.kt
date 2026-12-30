@@ -24,6 +24,9 @@ interface ScheduleTarget {
 
     /** The matching rules changed: re-read the effective catalog. */
     fun onScheduleCatalogChanged()
+
+    /** A volatile policy (for example REAR AOD) may refuse delivery before execution. */
+    fun canExecuteScheduledSwitch(dispatch: ScheduleDispatch): Boolean = true
 }
 
 /** Clocks and device state; replaced in tests. */
@@ -150,6 +153,11 @@ class ScheduleCoordinator internal constructor(context: Context, private val env
         if (id in targets) drive { machine.onManualCommit(it, detail) }
     }
 
+    /** REAR AOD/display policy: hard pause without pending accumulation; resume resets interval. */
+    fun onPolicyPause(id: String, paused: Boolean, detail: String = "") {
+        if (id in targets) drive { machine.onCarouselBlocked(paused, it, detail) }
+    }
+
     fun onEditEnded(id: String) {
         if (id in targets) drive { machine.onEditEnded(it) }
     }
@@ -186,6 +194,8 @@ class ScheduleCoordinator internal constructor(context: Context, private val env
         val executor = executor()
         if (executor == null) {
             drive { machine.onOutcome(dispatch.seq, SwitchOutcome.DROPPED, it, "没有可见的正式 Engine") }
+        } else if (!executor.canExecuteScheduledSwitch(dispatch)) {
+            drive { machine.onOutcome(dispatch.seq, SwitchOutcome.SUPERSEDED, it, "执行策略已暂停") }
         } else {
             executor.onScheduledSwitch(dispatch)
         }
@@ -235,11 +245,13 @@ class ScheduleCoordinator internal constructor(context: Context, private val env
         private const val TAG = "P4Schedule"
 
         @Volatile private var instance: ScheduleCoordinator? = null
+        @Volatile private var rearInstance: ScheduleCoordinator? = null
         @Volatile private var lockInstance: ScheduleCoordinator? = null
 
         fun get(context: Context, target: WallpaperTarget = WallpaperTarget.HOME): ScheduleCoordinator = synchronized(this) {
             when (target) {
                 WallpaperTarget.HOME -> instance ?: ScheduleCoordinator(context, AndroidScheduleEnvironment(context), target).also { instance = it }
+                WallpaperTarget.REAR -> rearInstance ?: ScheduleCoordinator(context, AndroidScheduleEnvironment(context), target).also { rearInstance = it }
                 WallpaperTarget.LOCK -> lockInstance ?: ScheduleCoordinator(context, AndroidScheduleEnvironment(context), target).also { lockInstance = it }
             }
         }

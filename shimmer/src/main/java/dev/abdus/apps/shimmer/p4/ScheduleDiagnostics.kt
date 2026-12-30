@@ -28,6 +28,7 @@ object EventKind {
     const val RETRY = "RETRY"
     const val MANUAL = "MANUAL"
     const val EDIT_END = "EDIT_END"
+    const val POLICY = "POLICY"
 }
 
 @Serializable

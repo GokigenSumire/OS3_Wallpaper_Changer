@@ -27,7 +27,7 @@ class ProductionRoutePolicyTest {
     }
 
     @Test fun previewMayRenderButDoesNotGrantProductionRights() {
-        WallpaperTarget.entries.forEach { target ->
+        listOf(WallpaperTarget.HOME, WallpaperTarget.LOCK).forEach { target ->
             listOf(null, 0, 1, 2, 3, 4).forEach {
                 assertTrue(ProductionRoutePolicy.allowed(target, it, true))
             }

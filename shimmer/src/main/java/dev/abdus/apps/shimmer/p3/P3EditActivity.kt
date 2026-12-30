@@ -99,6 +99,15 @@ open class P3EditActivity : ComponentActivity() {
     protected open fun attachEditorPreview(root: FrameLayout) = Unit
     protected open fun editorDiagnosticImageLabel(imageId: String): String = imageId.takeLast(24)
 
+    /**
+     * 子类若把预览限制在背屏纵横比视口内，可把屏幕触摸坐标换算为 image.viewWidth/Height
+     * 坐标系。默认保持 P3 HOME 的全屏映射。
+     */
+    protected open fun mapEditorGesturePoint(x: Float, y: Float, out: FloatArray) {
+        out[0] = x
+        out[1] = y
+    }
+
     /** Preview failures close the exact session instead of falling back to a HOME editor. */
     protected fun interruptEditor() {
         session?.cancel()
@@ -331,7 +340,9 @@ open class P3EditActivity : ComponentActivity() {
         }
         root.addView(statsHeader, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
         fitButton = draftAction("") { change(cycleFit(draft)) }
-        blurButton = draftAction("") { change(draft.copy(blurFill = !draft.blurFill)) }
+        blurButton = draftAction("") {
+            if (image.blurFillSupported) change(draft.copy(blurFill = !draft.blurFill))
+        }
         enableButton = action("") { toggleImageEnabled() }
         statsToggle = action("显示统计") { toggleStats() }
 
@@ -648,6 +659,7 @@ open class P3EditActivity : ComponentActivity() {
         resetNavigationGesture()
         enableButton.isEnabled = enabled && image.enabled != null
         draftButtons.forEach { it.isEnabled = enabled }
+        blurButton.isEnabled = enabled && image.blurFillSupported
     }
 
     /** A fit button starts its own framing: zoom and pan reset, rotation and mirrors stay. */
@@ -667,7 +679,8 @@ open class P3EditActivity : ComponentActivity() {
     /** Every adjustment goes through here: bounded, kept on screen, then drawn by the Engine. */
     private fun change(next: ImageTransform, inputUptimeMillis: Long = SystemClock.uptimeMillis(), fromGesture: Boolean = false) {
         if (stepping || closing) return
-        val bounded = TransformMath.keepVisible(next, image.sourceWidth, image.sourceHeight, image.viewWidth, image.viewHeight)
+        val compatible = if (image.blurFillSupported) next else next.copy(blurFill = false)
+        val bounded = TransformMath.keepVisible(compatible, image.sourceWidth, image.sourceHeight, image.viewWidth, image.viewHeight)
         if (bounded == draft) return
         draft = bounded
         resetPending = false
@@ -679,7 +692,13 @@ open class P3EditActivity : ComponentActivity() {
     private fun refreshState() {
         shownDraft = draft
         fitButton.text = "适配：${draft.fitMode.chineseLabel()}"
-        blurButton.text = if (draft.blurFill) "模糊填充：开" else "模糊填充：关"
+        if (image.blurFillSupported) {
+            blurButton.text = if (draft.blurFill) "模糊填充：开" else "模糊填充：关"
+            blurButton.isEnabled = !stepping
+        } else {
+            blurButton.text = "模糊填充：动态媒体不支持"
+            blurButton.isEnabled = false
+        }
         when (image.enabled) {
             true -> {
                 enableButton.text = "启用：开"
@@ -870,8 +889,13 @@ open class P3EditActivity : ComponentActivity() {
 
         /** A batched excursion cannot become a tap merely because its final sample returned. */
         private fun historicalDrag(event: MotionEvent): Boolean = (0 until event.historySize).any { sample ->
-            hypot(event.getHistoricalX(0, sample) + origin[0] - down.x,
-                event.getHistoricalY(0, sample) + origin[1] - down.y) > touchSlop
+            val mapped = FloatArray(2)
+            mapEditorGesturePoint(
+                event.getHistoricalX(0, sample) + origin[0],
+                event.getHistoricalY(0, sample) + origin[1],
+                mapped,
+            )
+            hypot(mapped[0] - down.x, mapped[1] - down.y) > touchSlop
         }
 
         private fun move(event: MotionEvent) {
@@ -908,8 +932,10 @@ open class P3EditActivity : ComponentActivity() {
                 if (first < 0) first = i else if (second < 0) second = i
             }
             if (count == 0) return last
-            val x = sumX / count + origin[0]
-            val y = sumY / count + origin[1]
+            val mapped = FloatArray(2)
+            mapEditorGesturePoint(sumX / count + origin[0], sumY / count + origin[1], mapped)
+            val x = mapped[0]
+            val y = mapped[1]
             if (second < 0) return PointerFrame(x, y, 0f, null)
             val dx = event.getX(second) - event.getX(first)
             val dy = event.getY(second) - event.getY(first)

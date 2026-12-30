@@ -36,7 +36,7 @@ class MediaPlaybackOwnerTest {
     private val players = mutableListOf<Fake>()
     private var renders = 0
     private var soundService: org.robolectric.android.controller.ServiceController<MediaSoundService>? = null
-    private fun owner(audio: Boolean = false, visible: Boolean = true, target: dev.abdus.apps.shimmer.p10.WallpaperTarget = dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME, formal: Boolean = audio) = MediaPlaybackOwner(context, { renders++ }, audio, target, formal) { _, _ -> Fake().also(players::add).proxy }
+    private fun owner(audio: Boolean = false, visible: Boolean = true, target: dev.abdus.apps.shimmer.p10.WallpaperTarget = dev.abdus.apps.shimmer.p10.WallpaperTarget.HOME, formal: Boolean = audio, queuePreview: Boolean = false) = MediaPlaybackOwner(context, { renders++ }, audio, target, formal, queuePreview) { _, _ -> Fake().also(players::add).proxy }
         .also {
             if (audio && soundService == null) {
                 soundService = org.robolectric.Robolectric.buildService(MediaSoundService::class.java).create().startCommand(0, 1)
@@ -55,6 +55,23 @@ class MediaPlaybackOwnerTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(MotionMode.STILL, desktop.mode)
         assertEquals(MotionMode.LOOP, lock.mode)
+    }
+    @Test fun queuePreviewLoopsSilentlyEvenWhenWallpaperIsStaticAndReleasesOnClose() {
+        MediaPreferences.setPlaybackMode(context, MediaKind.VIDEO, MotionMode.STILL)
+        MediaPreferences.setSoundEnabled(context, MediaKind.VIDEO, true)
+        val wallpaper = open(owner())
+        val preview = open(owner(queuePreview = true))
+        val player = players.single()
+        player.firstFrame()
+        preview.frameConsumed()
+        assertEquals(MediaFrameState.STILL, wallpaper.state)
+        assertEquals(MediaFrameState.VIDEO, preview.state)
+        assertEquals(Player.REPEAT_MODE_ONE, player.repeat)
+        assertTrue(player.parameters.disabledTrackTypes.contains(androidx.media3.common.C.TRACK_TYPE_AUDIO))
+        assertEquals(0f, player.volume, 0f)
+        assertNull(preview.completionProof())
+        preview.close()
+        assertTrue(player.released)
     }
     @Test fun lockModeChangeDoesNotReleaseOrRestartTheDesktopDecoder() {
         val desktop = open(owner())

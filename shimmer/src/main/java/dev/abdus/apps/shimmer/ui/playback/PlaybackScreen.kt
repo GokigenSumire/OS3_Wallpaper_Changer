@@ -30,12 +30,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.abdus.apps.shimmer.WallpaperUtil
 import dev.abdus.apps.shimmer.p2.SourcePreviewOverrides
 import dev.abdus.apps.shimmer.ui.components.BlurredCard
 import dev.abdus.apps.shimmer.ui.navigation.tabContentPadding
 import dev.abdus.apps.shimmer.ui.navigation.RefreshOnResume
+import dev.abdus.apps.shimmer.ui.navigation.LocalTargetContentTransition
 import dev.abdus.apps.shimmer.ui.playback.components.CurrentImageCard
 import dev.abdus.apps.shimmer.ui.playback.components.MoveToPositionDialog
 import dev.abdus.apps.shimmer.ui.playback.components.PlayOrderSection
@@ -69,13 +73,21 @@ import kotlinx.coroutines.withTimeoutOrNull
 fun PlaybackScreen(
     modifier: Modifier = Modifier,
     wallpaperTarget: WallpaperTarget = WallpaperTarget.HOME,
-    viewModel: PlaybackViewModel = wallpaperTargetViewModel(wallpaperTarget, ::PlaybackViewModel)
+    viewModel: PlaybackViewModel = wallpaperTargetViewModel(wallpaperTarget, ::PlaybackViewModel),
+    active: Boolean = true,
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val isRear = wallpaperTarget == WallpaperTarget.REAR
+    val leadingItemCount = if (isRear) LeadingItemCount - 1 else LeadingItemCount
     val context = LocalContext.current
     val guide = LocalGuideController.current
     var requestedGuideOrder by remember { mutableStateOf<PlayOrder?>(null) }
     val listState = rememberLazyListState()
+    val currentCardVisible by remember(listState) {
+        derivedStateOf { listState.layoutInfo.visibleItemsInfo.any { it.key == "current" } }
+    }
+    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    val animatePreview = active && resumed && currentCardVisible && !LocalTargetContentTransition.current.blocked
     val scrollScope = rememberCoroutineScope()
     val entry = dev.abdus.apps.shimmer.p0.LocalMainEntry.current
     var showPlaybackSettings by rememberSaveable { mutableStateOf(entry.playbackSettings) }
@@ -149,12 +161,12 @@ fun PlaybackScreen(
 
     // P9-ORDER-GROUP-01：滚到当前图片或刚移动的一行；已在屏幕内就不动，免得列表跳来跳去
     val scrollRequest = uiState.scrollRequest
-    LaunchedEffect(scrollRequest?.serial, showPlaybackSettings) {
+    LaunchedEffect(scrollRequest?.serial, showPlaybackSettings, leadingItemCount) {
         if (showPlaybackSettings) return@LaunchedEffect
         val request = scrollRequest ?: return@LaunchedEffect
         val rowIndex = uiState.queueRows.indexOfFirst { it.key == request.rowKey }
         try {
-            if (rowIndex >= 0) scrollToRow(listState, LeadingItemCount + rowIndex)
+            if (rowIndex >= 0) scrollToRow(listState, leadingItemCount + rowIndex)
         } finally {
             // 用户拖动／回顶／离开页签会取消滚动动画。取消同样算处理过，返回不重放旧定位。
             // 按 serial 消费，不能清掉随后发出的新调序请求。
@@ -170,9 +182,10 @@ fun PlaybackScreen(
         if (showPlaybackSettings) { showPlaybackSettings = false; return@LaunchedEffect }
         if (!uiState.isLoading) {
             val index = if (progress.current == GuideStep.ORDER) 2 else 1
+            val targetIndex = if (isRear) index - 1 else index
             withTimeoutOrNull(2000L) {
-                snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > index }
-                listState.animateScrollToItem(index)
+                snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > targetIndex }
+                listState.animateScrollToItem(targetIndex)
             }
         }
     }
@@ -221,7 +234,9 @@ fun PlaybackScreen(
         Box(Modifier.fillMaxSize().playbackHeaderMask()) {
         if (showPlaybackSettings) {
             Box(Modifier.fillMaxSize()) {
-                PlaybackSettingsPage(wallpaperTarget, scrollState = settingsScrollState, contentPadding = panelPadding)
+                if (wallpaperTarget == WallpaperTarget.REAR) {
+                    dev.abdus.apps.shimmer.rear.RearPlaybackSettings(panelPadding, settingsScrollState)
+                } else PlaybackSettingsPage(wallpaperTarget, scrollState = settingsScrollState, contentPadding = panelPadding)
             }
         } else if (uiState.isLoading) {
             Box(
@@ -241,14 +256,16 @@ fun PlaybackScreen(
                 contentPadding = panelPadding,
                 verticalArrangement = Arrangement.spacedBy(Spacing.s)
             ) {
-                item(key = "current") { CurrentImageSection(uiState, wallpaperTarget) }
-                item(key = "wallpaper") {
-                    WallpaperSection(
-                        isActiveWallpaper = isActiveWallpaper,
-                        hint = wallpaperHint,
-                        onSetWallpaper = { if (isActiveWallpaper) launchPicker() else showWallpaperConfirm = true },
-                        onOtherRoutes = { showRoutes = true },
-                    )
+                item(key = "current") { CurrentImageSection(uiState, wallpaperTarget, animatePreview) }
+                if (!isRear) {
+                    item(key = "wallpaper") {
+                        WallpaperSection(
+                            isActiveWallpaper = isActiveWallpaper,
+                            hint = wallpaperHint,
+                            onSetWallpaper = { if (isActiveWallpaper) launchPicker() else showWallpaperConfirm = true },
+                            onOtherRoutes = { showRoutes = true },
+                        )
+                    }
                 }
                 item(key = "order") {
                     // 播放顺序选择：经 P2 协调器保存，壁纸收到快照变化后按新顺序继续
@@ -265,7 +282,7 @@ fun PlaybackScreen(
                     Column {
                         HorizontalDivider(Modifier.padding(vertical = Spacing.m), thickness = 2.dp,
                             color = MaterialTheme.colorScheme.outlineVariant)
-                        QueueTitleSection(uiState, busy, onLocateCurrent = { viewModel.locateCurrent() },
+                        QueueTitleSection(uiState, busy, isRear = isRear, onLocateCurrent = { viewModel.locateCurrent() },
                             onMultiToggle = { viewModel.setMultiReorder(it) })
                     }
                 }
@@ -283,7 +300,7 @@ fun PlaybackScreen(
                 }
                 items(uiState.disabledRows, key = { "disabled-group|${it.key}" }, contentType = { it::class }) { row ->
                     when (row) {
-                        is QueueRow.GroupHeader -> QueueGroupHeaderRow(row, row.previewItem.id, !busy, {}, {})
+                        is QueueRow.GroupHeader -> QueueGroupHeaderRow(row, row.previewItem.id, !busy, {}, {}, compact = isRear)
                         is QueueRow.Level -> QueueLevelRow(row, onToggle = { viewModel.toggleDisabledLevel(row.levelKey) })
                         is QueueRow.More -> QueueMoreRow(row, onShowMore = { viewModel.showMoreDisabledRows(row.pageKey) })
                         is QueueRow.Image -> QueueImageRow(
@@ -471,32 +488,48 @@ fun PlaybackScreen(
 }
 
 @Composable
-private fun CurrentImageSection(uiState: PlaybackUiState, wallpaperTarget: WallpaperTarget) {
+private fun CurrentImageSection(uiState: PlaybackUiState, wallpaperTarget: WallpaperTarget, animatePreview: Boolean) {
     val pending = uiState.pendingSourceImage
+    val isRear = wallpaperTarget == WallpaperTarget.REAR
+    val hasItems = uiState.queue.ordered.isNotEmpty()
+    val rearActions: @Composable ColumnScope.() -> Unit = {
+        dev.abdus.apps.shimmer.rear.RearControls(
+            hasItems,
+            uiState.currentImage?.uri,
+        )
+    }
     (pending ?: uiState.currentImage)?.let { image ->
         CurrentImageCard(
             imageUri = image.uri,
             imageName = image.fileName,
             resolution = image.resolution,
             fileSize = image.fileSize,
-            title = if (pending != null) "新目录待播预览" else "当前图片",
-            hint = if (pending != null) {
+            title = when {
+                isRear -> if (pending == null) "上次应用" else "待播预览"
+                pending != null -> "新目录待播预览"
+                else -> "当前媒体"
+            },
+            hint = if (pending != null && !isRear) {
                 if (wallpaperTarget == WallpaperTarget.HOME) "返回桌面成功显示后，才更新当前图片与历史。"
                 else "锁屏成功显示后，才更新本域当前图片与历史。"
             } else null,
+            previewHeight = if (isRear) 148.dp else 180.dp,
+            animatePreview = animatePreview,
+            actions = rearActions.takeIf { isRear },
         )
     } ?: BlurredCard(modifier = Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(Spacing.l),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "暂无图片",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        if (isRear) {
+            Column(Modifier.fillMaxWidth().padding(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                Text(if (hasItems) "尚未应用" else "暂无媒体", style = MaterialTheme.typography.titleMedium)
+                rearActions()
+            }
+        } else {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(Spacing.l),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("暂无图片", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
@@ -547,7 +580,13 @@ private fun WallpaperSection(
 }
 
 @Composable
-private fun QueueTitleSection(uiState: PlaybackUiState, busy: Boolean, onLocateCurrent: () -> Unit, onMultiToggle: (Boolean) -> Unit) {
+private fun QueueTitleSection(
+    uiState: PlaybackUiState,
+    busy: Boolean,
+    isRear: Boolean,
+    onLocateCurrent: () -> Unit,
+    onMultiToggle: (Boolean) -> Unit,
+) {
     val queue = uiState.queue
     BlurredCard(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -555,12 +594,19 @@ private fun QueueTitleSection(uiState: PlaybackUiState, busy: Boolean, onLocateC
             verticalArrangement = Arrangement.spacedBy(Spacing.xs)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "播放队列（共 ${queue.size} 张，${queue.groupCount} 组）",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = if (isRear) "播放队列" else "播放队列（共 ${queue.size} 张，${queue.groupCount} 组）",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (isRear && queue.size > 0) {
+                        Text(
+                            "${queue.size} 项 · ${queue.groupCount} 组",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 TextButton(onClick = onLocateCurrent, enabled = queue.currentId != null) { Text("定位当前") }
             }
             if (queue.manual) {
@@ -571,7 +617,7 @@ private fun QueueTitleSection(uiState: PlaybackUiState, busy: Boolean, onLocateC
                     Switch(checked = uiState.multiReorder.enabled, onCheckedChange = onMultiToggle, enabled = !busy)
                 }
             }
-            Text(
+            if (!isRear) Text(
                 text = if (queue.manual) {
                     "点媒体展开操作，调序自动保存。"
                 } else {
@@ -583,9 +629,11 @@ private fun QueueTitleSection(uiState: PlaybackUiState, busy: Boolean, onLocateC
             if (queue.size == 0) {
                 Text(
                     text = if (uiState.enabledCount == 0) {
-                        "队列为空。先在图库启用来源，再回到这里点右上角“重新载入”。"
+                        if (isRear) "在图库添加或启用背屏来源。"
+                        else "队列为空。先在图库启用来源，再回到这里点右上角“重新载入”。"
                     } else {
-                        "本轮播放次序尚未生成；点右上角“重新载入”或等壁纸切换下一张后再看。"
+                        if (isRear) "队列未就绪，可点右上角重新载入。"
+                        else "本轮播放次序尚未生成；点右上角“重新载入”或等壁纸切换下一张后再看。"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -634,6 +682,7 @@ private fun LazyListScope.queueRows(
                 enabled = !busy && !uiState.multiReorder.enabled,
                 onMoveUp = { viewModel.moveGroup(row.group, -1) },
                 onMoveDown = { viewModel.moveGroup(row.group, 1) },
+                compact = viewModel.wallpaperTarget == WallpaperTarget.REAR,
             )
             is QueueRow.Level -> QueueLevelRow(row, onToggle = { viewModel.toggleLevel(row.levelKey) })
             is QueueRow.Image -> QueueImageRow(

@@ -81,4 +81,14 @@ class MotionPhotoParserTest {
         assertNull(heif(ByteBuffer.allocate(16).putInt(1).put("mpvd".toByteArray()).putLong(Long.MAX_VALUE).array()))
         assertNull(heif(byteArrayOf(0, 0, 0)))
     }
+    @Test fun realCameraGainMapWithoutPrimaryLengthLocatesMovieAtTail() {
+        val dir = """<d:Directory><r:Seq>
+          <r:li><d:Item i:Mime="image/jpeg" i:Semantic="Primary"/></r:li>
+          <r:li><d:Item i:Mime="image/jpeg" i:Semantic="GainMap" i:Length="300"/></r:li>
+          <r:li><d:Item i:Mime="video/mp4" i:Semantic="MotionPhoto" i:Length="200"/></r:li>
+        </r:Seq></d:Directory>"""
+        val result = MotionPhotoParser.parseXmp(xmp("c:MotionPhoto=\"1\"", dir), 1000)!!
+        assertEquals(MediaByteRange(800, 200), result.video)
+    }
+
 }

@@ -52,9 +52,9 @@ interface ImagePicker {
 
 /** P1 single-image and multi-image picker backed by ACTION_OPEN_DOCUMENT. */
 @Composable
-fun rememberImagePicker(): ImagePicker {
+fun rememberImagePicker(imagesOnly: Boolean = false): ImagePicker {
     val context = LocalContext.current
-    val picker = remember { ImagePickerImpl() }
+    val picker = remember(imagesOnly) { ImagePickerImpl(imagesOnly) }
     picker.launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uris = P1SourceIntents.selectedUris(result.resultCode, result.data)
         uris.forEach { P1SourceIntents.persistReadPermission(context, it) }
@@ -63,7 +63,7 @@ fun rememberImagePicker(): ImagePicker {
     return picker
 }
 
-private class ImagePickerImpl : ImagePicker {
+private class ImagePickerImpl(private val imagesOnly: Boolean) : ImagePicker {
     lateinit var launcher: androidx.activity.result.ActivityResultLauncher<Intent>
     private var continuation: CancellableContinuation<List<Uri>>? = null
 
@@ -72,9 +72,9 @@ private class ImagePickerImpl : ImagePicker {
         continuation = null
     }
 
-    override suspend fun pickSingle(): List<Uri> = pick(P1SourceIntents.openSingleMedia())
+    override suspend fun pickSingle(): List<Uri> = pick(if (imagesOnly) P1SourceIntents.openSingleImage() else P1SourceIntents.openSingleMedia())
 
-    override suspend fun pickMultiple(): List<Uri> = pick(P1SourceIntents.openMultipleMedia())
+    override suspend fun pickMultiple(): List<Uri> = pick(if (imagesOnly) P1SourceIntents.openMultipleImages() else P1SourceIntents.openMultipleMedia())
 
     private suspend fun pick(intent: Intent): List<Uri> = suspendCancellableCoroutine { cont ->
         continuation = cont

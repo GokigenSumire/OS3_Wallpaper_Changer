@@ -1,6 +1,14 @@
 package dev.abdus.apps.shimmer.ui.effects.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -49,81 +57,89 @@ fun GlobalSettingsCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            Text("适配方式", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FitSelector("图片", selectedFitMode, onFitModeSelected, Modifier.weight(1f))
                 FitSelector("动态／视频", movingFitMode, onMovingFitModeSelected, Modifier.weight(1f))
             }
 
-            // 模糊填充滑块开关
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "模糊填充",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Switch(
-                        checked = blurFillEnabled,
-                        onCheckedChange = onBlurFillToggle
-                    )
+            FitToggle("模糊填充", blurFillEnabled, onBlurFillToggle)
+            if (blurFillEnabled) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("柔和延展", "上下分区", "复制模糊").forEachIndexed { index, label ->
+                        dev.abdus.apps.shimmer.ui.components.ChoicePill(label, sampling == index, {
+                            if (sampling != index) {
+                                sampling = index
+                                prefs.setP3FillSampling(index)
+                            }
+                        })
+                    }
                 }
-
-            }
-
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("柔和延展", "上下分区", "复制模糊").forEachIndexed { index, label ->
-                    dev.abdus.apps.shimmer.ui.components.ChoicePill(label, sampling == index, {
-                        sampling = index; prefs.setP3FillSampling(index)
-                    }, enabled = blurFillEnabled)
-                }
+                Text(
+                    when (sampling) {
+                        1 -> "上下分区：上方取画面上部、下方取画面下部延展填充。"
+                        2 -> "复制模糊：整张画面等比模糊复制铺满背景。"
+                        else -> "柔和延展：保留二维色彩变化并柔和延展画面边缘。"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             dev.abdus.apps.shimmer.ui.playback.components.QueueCompositionControls(wallpaperTarget)
 
-            // P9-PLAYBACK-ENTRIES-01：旧 P2 页 P3 区的第三个开关，版本 39 未搬入
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "新图继承上一张的调整",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Switch(
-                        checked = inheritPreviousEnabled,
-                        onCheckedChange = onInheritPreviousToggle
-                    )
-                }
-                Spacer(modifier = Modifier.height(Spacing.xs))
-                Text(
-                    text = "向前播放新图时继承调整，只记入本次播放历史，不改图片已保存设置。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            FitToggle("新图继承上一张的调整", inheritPreviousEnabled, onInheritPreviousToggle)
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FitToggle(title: String, checked: Boolean, change: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(checked, role = Role.Switch, onValueChange = change),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
 @Composable
 private fun FitSelector(label: String, selected: FitMode, change: (FitMode) -> Unit, modifier: Modifier) {
     var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded, { expanded = it }, modifier) {
-        OutlinedTextField(selected.displayName, {}, readOnly = true, label = { Text(label) },
-            textStyle = MaterialTheme.typography.bodyMedium,
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-            modifier = Modifier.fillMaxWidth().menuAnchor())
-        ExposedDropdownMenu(expanded, { expanded = false }) {
-            FitMode.entries.forEach { mode -> DropdownMenuItem(text = { Text(mode.displayName) }, onClick = { change(mode); expanded = false }) }
+    val colors = MaterialTheme.colorScheme
+    Box(modifier) {
+        Surface(
+            onClick = { expanded = true },
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            color = colors.primary.copy(alpha = if (expanded) .16f else .07f),
+        ) {
+            Row(
+                Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                    Text(selected.displayName, style = MaterialTheme.typography.titleMedium, color = colors.primary)
+                }
+                Icon(Icons.Default.KeyboardArrowDown, null, tint = colors.primary)
+            }
+        }
+        DropdownMenu(expanded, { expanded = false }) {
+            FitMode.entries.forEach { mode ->
+                val active = mode == selected
+                DropdownMenuItem(
+                    text = { Text(mode.displayName, color = if (active) colors.primary else colors.onSurface) },
+                    trailingIcon = { if (active) Icon(Icons.Default.Check, null, tint = colors.primary) },
+                    modifier = Modifier.semantics { this.selected = active }
+                        .background(if (active) colors.primary.copy(alpha = .10f) else androidx.compose.ui.graphics.Color.Transparent),
+                    onClick = {
+                        expanded = false
+                        if (!active) change(mode)
+                    },
+                )
+            }
         }
     }
 }

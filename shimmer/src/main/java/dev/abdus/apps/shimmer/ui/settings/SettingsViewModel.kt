@@ -4,7 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.abdus.apps.shimmer.WallpaperPreferences
+import dev.abdus.apps.shimmer.p10.WallpaperTarget
 import dev.abdus.apps.shimmer.p4.ScheduleStore
+import dev.abdus.apps.shimmer.ui.navigation.WallpaperTargetUi
 import dev.abdus.apps.shimmer.ui.theme.AppearanceSettings
 import dev.abdus.apps.shimmer.ui.theme.AppearanceSettingsStore
 import dev.abdus.apps.shimmer.ui.theme.ThemeMode
@@ -87,6 +89,13 @@ class P8SettingsViewModel(application: Application) : AndroidViewModel(applicati
 
     fun toggleFloatingBottomBar(enabled: Boolean) =
         updateAppearance { it.copy(floatingBottomBarEnabled = enabled) }
+
+    fun setWallpaperTargetShown(target: WallpaperTarget, shown: Boolean, supported: List<WallpaperTarget>) =
+        updateAppearance { appearance ->
+            appearance.copy(hiddenWallpaperTargets = WallpaperTargetUi.updateVisibility(
+                supported, appearance.hiddenWallpaperTargets, target, shown,
+            ))
+        }
 
     /** 读改写一份设置；越界值由存储层的 normalized 夹取。 */
     private fun updateAppearance(transform: (AppearanceSettings) -> AppearanceSettings) {

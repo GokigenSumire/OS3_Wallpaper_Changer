@@ -72,7 +72,7 @@ class GalleryViewModel @JvmOverloads constructor(
                     throw cancelled
                 } catch (failed: Exception) {
                     _uiState.value = _uiState.value.copy(
-                        message = "读取图片停用状态失败（${failed.javaClass.simpleName}）；已保留原有记录。",
+                        message = "读取媒体停用状态失败（${failed.javaClass.simpleName}）；已保留原有记录。",
                     )
                 }
             }
@@ -136,11 +136,18 @@ class GalleryViewModel @JvmOverloads constructor(
                                 images.count { it.mediaType == dev.abdus.apps.shimmer.p1.P1MediaTypes.UNKNOWN })
                         }
                         automaticPreviews[entity.id] = images.takeIf { it.isNotEmpty() }?.let { chooseSourcePreview(entity.kind, it).uri }
+                        val kindLabel = when {
+                            entity.id.startsWith("collage:") -> "组合画面"
+                            entity.kind == P1SourceKind.SINGLE_DOCUMENT.name && counts[0] == 0 && counts[1] > 0 -> "单个视频"
+                            entity.kind == P1SourceKind.MULTIPLE_DOCUMENTS.name && counts[0] == 0 && counts[1] > 0 -> "多项视频"
+                            entity.kind == P1SourceKind.MULTIPLE_DOCUMENTS.name && counts[1] > 0 -> "多项媒体"
+                            else -> GallerySourceSummary.kindLabel(entity.kind)
+                        }
                         val item = SourceItem(
                             id = entity.id,
                             kind = entity.kind,
                             name = if (entity.id.startsWith("collage:")) images.firstOrNull()?.displayName ?: "组合画面" else GallerySourceSummary.title(entity.kind, entity.rootUri),
-                            kindLabel = if (entity.id.startsWith("collage:")) "组合画面" else GallerySourceSummary.kindLabel(entity.kind),
+                            kindLabel = kindLabel,
                             location = GallerySourceSummary.location(entity.rootUri),
                             type = GallerySourceSummary.type(entity.kind),
                             imageCount = images.size,
@@ -340,14 +347,14 @@ class GalleryViewModel @JvmOverloads constructor(
                 }
                 refreshDisabledImages()
                 if (written) {
-                    "已${if (enabled) "启用" else "停用"}这张图片；共享来源同步生效，关联和手动位置保留。"
+                    "已${if (enabled) "启用" else "停用"}这项媒体；共享来源同步生效，关联和手动位置保留。"
                 } else {
-                    "来源已停用或图片关联已变化，未修改图片状态；请重新载入图库。"
+                    "来源已停用或媒体关联已变化，未修改媒体状态；请重新载入图库。"
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failed: Exception) {
-                "修改图片启用状态失败（${failed.javaClass.simpleName}）；来源关联和顺序保留。"
+                "修改媒体启用状态失败（${failed.javaClass.simpleName}）；来源关联和顺序保留。"
             } finally {
                 imageToggleInFlight = false
             }
@@ -395,7 +402,7 @@ class GalleryViewModel @JvmOverloads constructor(
             sources = _uiState.value.sources.map { item ->
                 if (item.id == sourceId) item.copy(previewUri = value) else item
             },
-            message = "已更换“${source.name}”的预览图；来源与图片未改动。",
+            message = "已更换“${source.name}”的预览图；来源与媒体未改动。",
         )
     }
 
@@ -487,20 +494,20 @@ class GalleryViewModel @JvmOverloads constructor(
 
     /** 七种导入状态逐一给出可分辨的中文反馈，与旧 P1 页的措辞一致。 */
     private fun importMessageFor(result: P1ImportResult): String = when (result.state) {
-        P1ImportState.COMMITTED -> "已添加，共 ${result.committedImageCount} 张"
-        P1ImportState.EMPTY -> "未找到图片；已有来源未改动"
+        P1ImportState.COMMITTED -> "已添加，共 ${result.committedImageCount} 项"
+        P1ImportState.EMPTY -> "未找到媒体；已有来源未改动"
         P1ImportState.CANCELLED -> "扫描已取消；已有来源未改动"
         P1ImportState.PERMISSION_REQUIRED -> "需要重新授权该位置，请重新选择"
         P1ImportState.FAILED -> "读取失败；已有来源未改动"
         P1ImportState.INCOMPLETE -> "扫描未完成，已保留原有记录以免误删"
-        P1ImportState.METADATA_FAILED -> "部分图片信息读取失败，已保留原有记录"
+        P1ImportState.METADATA_FAILED -> "部分媒体信息读取失败，已保留原有记录"
     }
 
     /** 一组多选的反馈：说明成为一组，并报出未能加入的张数；失败时说明没有新建分组。 */
     private fun batchMessageFor(result: P1ImportResult): String = when (result.state) {
         P1ImportState.COMMITTED -> buildString {
-            append("已添加为一组，共 ${result.committedImageCount} 张")
-            if (result.skippedImageCount > 0) append("（${result.skippedImageCount} 张未能加入）")
+            append("已添加为一组，共 ${result.committedImageCount} 项")
+            if (result.skippedImageCount > 0) append("（${result.skippedImageCount} 项未能加入）")
         }
         else -> "${importMessageFor(result)}；未新建分组"
     }

@@ -20,7 +20,7 @@ import java.io.File
 class CollageStoreTest {
     private val context=ApplicationProvider.getApplicationContext<Context>()
     private fun source():File=File(context.filesDir,"original.png").also{f->Bitmap.createBitmap(16,16,Bitmap.Config.ARGB_8888).also{it.eraseColor(Color.RED);f.outputStream().use{o->it.compress(Bitmap.CompressFormat.PNG,100,o)};it.recycle()}}
-    @After fun close(){for(name in listOf("INSTANCE","LOCK_INSTANCE")){val field=ShimmerDatabase::class.java.getDeclaredField(name).apply{isAccessible=true};(field.get(null)as?ShimmerDatabase)?.close();field.set(null,null)}}
+    @After fun close(){for(name in listOf("INSTANCE","LOCK_INSTANCE","REAR_INSTANCE")){val field=ShimmerDatabase::class.java.getDeclaredField(name).apply{isAccessible=true};(field.get(null)as?ShimmerDatabase)?.close();field.set(null,null)}}
     @Test fun projectsSurviveReloadAndTargetsAreIndependent(){
         val home=CollageStore(context,WallpaperTarget.HOME);val d=CollageDocument(id="one",layers=listOf(CollageLayer(uri="file:///a")))
         home.write(d);assertEquals(listOf(d),CollageStore(context,WallpaperTarget.HOME).list());assertTrue(CollageStore(context,WallpaperTarget.LOCK).list().isEmpty())
@@ -68,11 +68,25 @@ class CollageStoreTest {
         dao.commitScan("picker",images+dev.abdus.apps.shimmer.database.P1ImageRecordEntity("video","file:///video.mp4","movie.mp4","movie.mp4",width=1,height=1,mediaType="VIDEO"),"APP_OWNED","test")
         assertEquals(50,dao.collageImagePage(50,0).size);assertEquals(5,dao.collageImagePage(50,50).size)
         assertEquals("000.png",dao.collageImagePage(50,0).first().displayName)
+        assertEquals(50,dao.collageMediaPage(50,0).size);assertEquals(6,dao.collageMediaPage(50,50).size)
+        assertTrue(dao.collageMediaPage(50,50).any { it.mediaType == "VIDEO" })
         assertTrue(ShimmerDatabase.getInstance(context,WallpaperTarget.LOCK).p1SourceDao().collageImagePage(50,0).isEmpty())
+        assertTrue(ShimmerDatabase.getInstance(context,WallpaperTarget.LOCK).p1SourceDao().collageMediaPage(50,0).isEmpty())
     }
     @Test fun unreadableProjectIsReportedAndItsFileRemains(){
         val store=CollageStore(context,WallpaperTarget.HOME)
         val broken=File(context.filesDir,"collages/HOME/projects/broken.json");broken.writeText("{")
         assertTrue(store.list().isEmpty());assertEquals(1,store.unreadableProjects);assertEquals("{",broken.readText())
     }
+    @Test fun rearCollagePublicationUsesOnlyRearDatabaseAndCatalog()=runBlocking {
+        val original=source();val store=CollageStore(context,WallpaperTarget.REAR)
+        val doc=CollageDocument(id="rear-published",width=256,height=512,layers=listOf(CollageLayer(uri=Uri.fromFile(original).toString())))
+        store.publish(doc)
+        val rear=ShimmerDatabase.getInstance(context,WallpaperTarget.REAR).p1SourceDao()
+        val home=ShimmerDatabase.getInstance(context,WallpaperTarget.HOME).p1SourceDao()
+        assertEquals(1,rear.getSourceImages("collage:rear-published").size)
+        assertTrue(home.getSourceImages("collage:rear-published").isEmpty())
+        assertEquals(1,rear.getEnabledPlaybackImages().size)
+    }
+
 }

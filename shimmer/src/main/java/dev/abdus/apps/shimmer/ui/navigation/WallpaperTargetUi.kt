@@ -14,12 +14,34 @@ object WallpaperTargetUi {
     fun label(target: WallpaperTarget): String = when (target) {
         WallpaperTarget.HOME -> "桌面"
         WallpaperTarget.LOCK -> "锁屏"
+        WallpaperTarget.REAR -> "背屏"
     }
 
     fun stateKey(route: String, target: WallpaperTarget): String = "${target.name}:$route"
     fun viewModelKey(modelName: String, target: WallpaperTarget): String = "${target.name}:$modelName"
     fun restoreTarget(name: String): WallpaperTarget =
         WallpaperTarget.entries.firstOrNull { it.name == name } ?: WallpaperTarget.HOME
+
+    fun supportedTargets(rearSupported: Boolean): List<WallpaperTarget> =
+        WallpaperTarget.entries.filter { it != WallpaperTarget.REAR || rearSupported }
+
+    fun visibleTargets(supported: List<WallpaperTarget>, hidden: Set<WallpaperTarget>): List<WallpaperTarget> =
+        supported.filterNot { it in hidden }.ifEmpty { listOf(supported.first()) }
+
+    fun resolveTarget(name: String, visible: List<WallpaperTarget>): WallpaperTarget =
+        visible.firstOrNull { it.name == name } ?: visible.first()
+
+    fun updateVisibility(
+        supported: List<WallpaperTarget>,
+        hidden: Set<WallpaperTarget>,
+        target: WallpaperTarget,
+        visible: Boolean,
+    ): Set<WallpaperTarget> {
+        if (target !in supported) return hidden
+        val next = if (visible) hidden - target else hidden + target
+        return if (supported.any { it !in next }) next else hidden
+    }
+
     fun canOpenLegacyEditor(target: WallpaperTarget): Boolean = target == WallpaperTarget.HOME
 }
 

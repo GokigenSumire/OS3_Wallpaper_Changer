@@ -46,3 +46,7 @@ P11 主98源码增加 AndroidX Media3 `1.11.1`（Android Open Source Project）�
 2. 本轮实际解析当前正式运行依赖，91条原始记录去重后90归档／90坐标均已核公开 POM，父POM继承及MPL数据例外单列于[依赖许可清单](docs/legal/依赖许可清单.json)。未见miuix／KernelSU／液态玻璃运行依赖；原主94 APK 的只读包名检查亦未见对应类。当前解析不冒充旧构建锁定清单，新候选仍需自己的检查。
 3. 只发布已审过的源码白名单与必要文档。排除签名私钥、DPAPI 密码、SDK 路径、私人图片／目录、诊断原件、手机系统提取物与历史候选归档。
 4. 用户已授权并完成两库公开。后续只提交经过审阅的文档／源码；本说明不改原历史提交、原 APK 或既有发布附件。本次来源核对不代替完整反例复验、最终绑定或用户阶段决定。
+
+## 背屏壁纸接口
+
+沿用 REAREye 的 `rear-widget-api` 中 `IRearWallpaperApiConnection.aidl` 与 `IRearWallpaperApiService.aidl`，保留标准版及本地测试版的各自包名与接口顺序，以便与宿主通信。原作者为 REAREye 项目贡献者，许可为 GPL-3.0，许可全文见本仓库 LICENSE。主应用的图库、调度及接口适配由本项目实现。

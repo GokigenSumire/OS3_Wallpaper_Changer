@@ -77,9 +77,15 @@ fun QueueGroupHeaderRow(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val highlight = highlightColors()
     val shape = MaterialTheme.shapes.large
+    val groupName = when {
+        !compact || !header.sourcePath.startsWith("content://") -> header.sourcePath.trimEnd('/').substringAfterLast('/')
+        header.itemCount == 1 -> header.previewItem.displayName
+        else -> ""
+    }
     BlurredCard(
         modifier = modifier
             .fillMaxWidth().padding(top = 14.dp)
@@ -107,26 +113,32 @@ fun QueueGroupHeaderRow(
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "第 ${header.groupIndex} 组   ${header.sourcePath.trimEnd('/').substringAfterLast('/')}",
+                    text = "第 ${header.groupIndex} 组" + if (compact) {
+                        if (groupName.isBlank()) "" else " · $groupName"
+                    } else "   $groupName",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = if (compact) 1 else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = buildString {
                         append(GallerySourceSummary.kindLabel(header.group.kind))
-                        append("   ${header.itemCount} 张")
-                        if (header.continued) append("（续段，同一来源）")
+                        if (compact) append(" · ${header.itemCount} 项") else append("   ${header.itemCount} 张")
+                        if (header.continued) append(if (compact) " · 续段" else "（续段，同一来源）")
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(
-                    text = header.sourcePath,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (!compact) {
+                    Text(
+                        text = header.sourcePath,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (header.highlighted || header.containsCurrent) {
                     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                         if (header.containsCurrent) CurrentTag()

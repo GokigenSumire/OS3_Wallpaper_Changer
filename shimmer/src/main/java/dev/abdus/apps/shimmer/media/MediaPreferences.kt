@@ -48,7 +48,7 @@ object MediaPreferences {
         prefs.getInt(if (prefs.contains(key(name, target))) key(name, target) else name, 0)
     } catch (_: ClassCastException) { 0 }
     fun soundEnabled(context: Context, kind: MediaKind, target: WallpaperTarget = WallpaperTarget.HOME): Boolean =
-        kind != MediaKind.IMAGE && bool(context, soundKey(kind), false, target)
+        target != WallpaperTarget.REAR && kind != MediaKind.IMAGE && bool(context, soundKey(kind), false, target)
     fun setSoundEnabled(context: Context, kind: MediaKind, enabled: Boolean, target: WallpaperTarget = WallpaperTarget.HOME) {
         if (kind == MediaKind.IMAGE) return
         store(context).edit().putBoolean(key(soundKey(kind), target), enabled).apply()

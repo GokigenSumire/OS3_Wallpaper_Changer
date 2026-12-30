@@ -49,6 +49,7 @@ import dev.abdus.apps.shimmer.ui.effects.GlassEffectDefaults
 @Composable
 fun SourceCard(
     source: SourceItem,
+    imagesOnly: Boolean = false,
     modifier: Modifier = Modifier,
     onToggleEnabled: () -> Unit = {},
     onSetMediaEnabled: (video: Boolean, enabled: Boolean) -> Unit = { _, _ -> },
@@ -82,7 +83,7 @@ fun SourceCard(
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(source.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text("${source.kindLabel}  ${source.imageCount} 项" + if (source.isEnabled) "" else "  已停用",
+                    Text("${source.kindLabel}  ${if (imagesOnly) source.imageMediaCount else source.imageCount} 项" + if (source.isEnabled) "" else "  已停用",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Box {
@@ -99,7 +100,8 @@ fun SourceCard(
                     }
                 }
             }
-            SourceControlBar(source, busy, onToggleEnabled, onSetMediaEnabled)
+            if (imagesOnly) SourcePlaybackSwitch(source, busy, Modifier.fillMaxWidth(), onToggleEnabled)
+            else SourceControlBar(source, busy, onToggleEnabled, onSetMediaEnabled)
             if (source.type == SourceType.FOLDER || source.type == SourceType.MULTI_IMAGES) {
                 if (source.unknownMediaCount > 0) Text("${source.unknownMediaCount} 项类型待确认，请重新扫描",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

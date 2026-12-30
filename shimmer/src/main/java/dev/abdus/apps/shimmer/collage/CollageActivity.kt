@@ -49,7 +49,7 @@ class CollageActivity: ComponentActivity() {
             @Suppress("UNCHECKED_CAST") override fun <T:ViewModel> create(key:String,modelClass:Class<T>,handle:SavedStateHandle):T=CollageViewModel(application,target,handle) as T
         }
         val vm=ViewModelProvider(this,factory)[CollageViewModel::class.java]
-        setContent { ShimmerTheme(darkTheme=ThemeModeStore(this).load().isDark(isSystemInDarkTheme())) { CollageEditor(vm,if(target==WallpaperTarget.HOME)"桌面"else"锁屏",onExit={finish()}) } }
+        setContent { ShimmerTheme(darkTheme=ThemeModeStore(this).load().isDark(isSystemInDarkTheme())) { CollageEditor(vm,when(target){WallpaperTarget.HOME->"桌面";WallpaperTarget.LOCK->"锁屏";WallpaperTarget.REAR->"背屏"},onExit={finish()}) } }
     }
 }
 

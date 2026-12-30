@@ -9,9 +9,9 @@ data class GalleryImportProgress(val summary: String, val elapsedLabel: String?,
         fun from(progress: P1ScanProgress?): GalleryImportProgress {
             progress ?: return GalleryImportProgress("正在导入…", null, null)
             val summary = when (progress.phase) {
-                P1ScanPhase.ENUMERATION -> "枚举目录：已发现 ${progress.discoveredImages} 张，已检查 ${progress.visitedNodes} 项"
-                P1ScanPhase.METADATA -> "校验图片：已检查 ${progress.processedImages} / ${progress.totalImages} 张"
-                P1ScanPhase.COMMIT -> "提交配置：共 ${progress.totalImages} 张"
+                P1ScanPhase.ENUMERATION -> "枚举目录：已发现 ${progress.discoveredImages} 项，已检查 ${progress.visitedNodes} 项"
+                P1ScanPhase.METADATA -> "校验媒体：已检查 ${progress.processedImages} / ${progress.totalImages} 项"
+                P1ScanPhase.COMMIT -> "提交配置：共 ${progress.totalImages} 项"
             }
             return GalleryImportProgress(
                 summary = summary,
